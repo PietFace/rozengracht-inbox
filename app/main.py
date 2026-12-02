@@ -24,7 +24,7 @@ import logica
 import opslag
 from bron import ApiFout, DemoBron, WebsiteBron
 
-VERSIE = "1.1.1"
+VERSIE = "1.2.0"
 
 
 def bron_pad(*delen):
@@ -95,6 +95,7 @@ class Api:
             bron.registreer_sleutel(naam, sleutel.spki_b64)
             if modus == "demo":
                 bron.voeg_voorbeelden_toe()
+                self._demo_collega(bron, naam, sleutel.spki_b64)
 
             self.cfg = {
                 "naam": naam, "modus": modus, "site_url": url, "zout": zout,
@@ -112,6 +113,17 @@ class Api:
             return {"ok": True, "kid": sleutel.kid}
         except Exception as e:
             return fout(e)
+
+    @staticmethod
+    def _demo_collega(bron, naam, eigen_spki):
+        """Demo: een nep-collega met een sleutel en een eerste bericht, om berichten te kunnen proberen."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            _, spki = crypto_kern.maak_sleutelpaar("demo", secrets.token_hex(8), tmp)
+        bron.registreer_sleutel("Collega (demo)", spki)
+        env = crypto_kern.versleutel({"tekst": "Welkom! Dit is een voorbeeldbericht van een collega. "
+                                               "Klik op Antwoorden om iets terug te sturen."}, [eigen_spki, spki])
+        bron.stuur_bericht({"van": "Collega (demo)", "aan": naam, "envelop": env})
 
     def ontgrendel(self, ww):
         try:
@@ -320,6 +332,82 @@ class Api:
         pad = maak_snelkoppeling(forceer=True)
         return {"ok": True, "pad": pad} if pad else {"fout": "Snelkoppeling maken lukte niet."}
 
+    # ---------- berichten en herinneringen ----------
+    def _sleutels_van(self, naam):
+        keys = [k for k in self.bron.sleutels() if k.get("actief")]
+        if naam == "*":
+            return [k["spki"] for k in keys]
+        return [k["spki"] for k in keys if k["naam"] == naam]
+
+    def namen(self):
+        try:
+            namen = sorted({k["naam"] for k in self.bron.sleutels() if k.get("actief")} - {self.cfg["naam"]})
+            return {"namen": namen, "ik": self.cfg["naam"]}
+        except Exception as e:
+            return fout(e)
+
+    def berichten(self):
+        if not self.bron:
+            return {"fout": "Vergrendeld"}
+        try:
+            ik = self.cfg["naam"]
+            uit = []
+            for b in self.bron.berichten():
+                tekst = self._ontsleutel(b["envelop"], lambda x: x.get("tekst", ""))
+                voor_mij = b["aan"] in (ik, "*")
+                van_mij = b["van"] == ik
+                if not (voor_mij or van_mij):
+                    continue
+                uit.append({
+                    "id": b["id"], "created_at": b["created_at"], "van": b["van"], "aan": b["aan"],
+                    "tekst": tekst if tekst is not None else "(niet leesbaar met deze sleutel)",
+                    "item_id": b.get("item_id"), "herinner_op": b.get("herinner_op"),
+                    "klaar": b.get("klaar", False), "gelezen": ik in (b.get("gelezen_door") or []),
+                    "gelezen_door": b.get("gelezen_door") or [],
+                    "voor_mij": voor_mij, "van_mij": van_mij,
+                    "herinnering": bool(b.get("herinner_op")) and b["aan"] == ik and van_mij,
+                })
+            return {"berichten": uit, "ik": ik}
+        except Exception as e:
+            return fout(e)
+
+    def stuur_bericht(self, aan, tekst, item_id=None, herinner_op=None):
+        try:
+            tekst = (tekst or "").strip()
+            if not tekst:
+                return {"fout": "Het bericht is leeg."}
+            if len(tekst) > 4000:
+                return {"fout": "Het bericht is te lang (max. 4000 tekens)."}
+            ik = self.cfg["naam"]
+            spkis = list(dict.fromkeys(self._sleutels_van(aan) + self._sleutels_van(ik)))
+            if aan not in ("*", ik) and len(spkis) == len(self._sleutels_van(ik)):
+                return {"fout": f"{aan} heeft geen actieve sleutel."}
+            env = crypto_kern.versleutel({"tekst": tekst}, spkis)
+            self.bron.stuur_bericht({"van": ik, "aan": aan, "envelop": env,
+                                     "item_id": item_id or None, "herinner_op": herinner_op or None})
+            return {"ok": True}
+        except Exception as e:
+            return fout(e)
+
+    def bericht_bij(self, id_, velden):
+        try:
+            v = {}
+            if velden.get("gelezen"):
+                v["gelezen_add"] = self.cfg["naam"]
+            if "klaar" in velden:
+                v["klaar"] = bool(velden["klaar"])
+            self.bron.werk_bericht_bij(id_, v)
+            return {"ok": True}
+        except Exception as e:
+            return fout(e)
+
+    def verwijder_bericht(self, id_):
+        try:
+            self.bron.verwijder_bericht(id_)
+            return {"ok": True}
+        except Exception as e:
+            return fout(e)
+
     def demo_voorbeelden(self):
         if isinstance(self.bron, DemoBron):
             self.bron.voeg_voorbeelden_toe()
@@ -328,7 +416,8 @@ class Api:
 
 PUBLIEK = {"toestand", "installeer", "ontgrendel", "vergrendel", "haal_op", "werk_bij", "notitie",
            "verwijder", "bel", "piep", "instellingen", "bewaar_instellingen", "test_mail", "sleutels",
-           "zet_sleutel", "koppel_website", "demo_voorbeelden", "hartslag", "snelkoppeling"}
+           "zet_sleutel", "koppel_website", "demo_voorbeelden", "hartslag", "snelkoppeling",
+           "namen", "berichten", "stuur_bericht", "bericht_bij", "verwijder_bericht"}
 SLOT = os.path.join(opslag.MAP, "draait.json")
 
 

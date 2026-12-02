@@ -28,6 +28,7 @@ De map bevat geen geheimen. Sleutels en instellingen staan per pc in `%APPDATA%\
 - Status, toewijzen, "Ik pak hem" (zichtbaar op alle pc's), bellen via tel:-link, mailen.
 - Versleutelde notities en een logboek per verzoek.
 - Afmeldmail: een kale mail (datum, tijd, reden, 24-uursmelding, géén naam) naar de behandelaar.
+- Berichten aan collega's (of iedereen) en herinneringen aan jezelf, versleuteld, eventueel gekoppeld aan een verzoek.
 - Sleutels beheren: sleutels van vertrokken collega's of verloren pc's uitzetten.
 
 ## Techniek

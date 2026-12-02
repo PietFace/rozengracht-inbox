@@ -17,7 +17,7 @@ const STATUS = { nieuw: "Nieuw", gebeld: "Gebeld", ingepland: "Ingepland", verwe
 const ONDERWERP = { nieuwe_klacht: "Nieuwe klacht", na_operatie: "Na een operatie", sportblessure: "Sportblessure", vergoeding: "Vraag over vergoeding", anders: "Anders" };
 const AV_KLEUR = ["background:#e2f3f6;color:#0A7C8F", "background:#fdf0db;color:#9a5f0c", "background:#F1ECE4;color:#6b5a3e", "background:#e6eef0;color:#0A4A58"];
 
-const st = { toestand: null, items: [], gezien: null, pagina: "dagstart", filter: "alles", sel: null, zoek: "", teLang: 4, behandelaars: [], timer: null, interval: 30 };
+const st = { berichten: [], berGezien: null, herGemeld: new Set(), berFilter: "voor", berSel: null, nieuwBericht: null, namen: [], toestand: null, items: [], gezien: null, pagina: "dagstart", filter: "alles", sel: null, zoek: "", teLang: 4, behandelaars: [], timer: null, interval: 30 };
 
 /* ---------- hulpjes ---------- */
 function toast(t) { const el = $("toast"); el.textContent = t; el.classList.remove("verborgen"); clearTimeout(el._t); el._t = setTimeout(() => el.classList.add("verborgen"), 4000); }
@@ -108,15 +108,20 @@ async function vernieuw(eerste) {
     }
     st.gezien = new Set([...(st.gezien || []), ...nieuweIds]);
     st.items = r.items;
+    await haalBerichten(eerste);
     $("st-tijd").textContent = new Date().toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
     $("st-open").textContent = r.items.filter(isOpen).length;
-    teken();
+    teken(true);
   }
   st.timer = setTimeout(() => vernieuw(false), st.interval * 1000);
 }
 
 /* ---------- navigatie ---------- */
-function teken() { tekenNav(); if (st.pagina === "dagstart") tekenDagstart(); else if (st.pagina === "lijst") tekenLijst(); }
+function bezig() {
+  const a = document.activeElement;
+  return a && $("inhoud").contains(a) && ["INPUT", "TEXTAREA", "SELECT"].includes(a.tagName) && a.id !== "zoek";
+}
+function teken(automatisch) { tekenNav(); if (automatisch && bezig()) return; if (st.pagina === "dagstart") tekenDagstart(); else if (st.pagina === "lijst") tekenLijst(); else if (st.pagina === "berichten") tekenBerichten(); }
 
 function tekenNav() {
   const tel = (f) => st.items.filter(f).length;
@@ -131,6 +136,8 @@ function tekenNav() {
     r("lijst", "terugbel", "&#9742;", "Terugbelverzoeken", nieuw("terugbel")) +
     r("lijst", "vraag", "?", "Vragen", nieuw("vraag")) +
     r("lijst", "afmelding", "&#10007;", "Afmeldingen", nieuw("afmelding")) +
+    '<div class="kop">Team</div>' +
+    r("berichten", "", "&#128172;", "Berichten", aantalBerichten()) +
     '<div class="kop">Filters</div>' +
     r("lijst", "mijn", "&#9733;", "Mijn items", tel((i) => isOpen(i) && i.in_behandeling_door === st.toestand.naam)) +
     r("lijst", "afgehandeld", "&#10003;", "Afgehandeld") +
@@ -165,11 +172,13 @@ function tekenDagstart() {
       <div class="kaart tegel"><b style="color:#c47e12">${afm.length}</b><span>nieuwe afmeldingen</span></div>
       <div class="kaart tegel"><b>${lang.length}</b><span>langer dan ${st.teLang} uur open</span></div>
     </div>
+    ${kaartBerichten()}
     <div class="twee">
       <div class="kaart"><h2>&#9888; Te lang open</h2>${lang.length ? lang.map((i) => regel(i, `<span class="chip">${Math.round(i.uren_open)} uur</span>`)).join("") : '<div class="zacht">Niets blijft liggen. Goed bezig.</div>'}</div>
       <div class="kaart"><h2>&#128336; Laatste 24 uur</h2>${sinds.length ? sinds.slice(0, 8).map((i) => regel(i, `<span style="font-size:12px;color:#8a8a8a">${tijd(i.created_at)}</span>`)).join("") : '<div class="zacht">Nog niets binnengekomen.</div>'}</div>
     </div></div>`;
-  $("inhoud").querySelectorAll(".regel").forEach((el) => el.onclick = () => { st.pagina = "lijst"; st.filter = "alles"; st.sel = el.dataset.id; teken(); });
+  $("inhoud").querySelectorAll(".regel[data-id]").forEach((el) => el.onclick = () => { st.pagina = "lijst"; st.filter = "alles"; st.sel = el.dataset.id; teken(); });
+  $("inhoud").querySelectorAll(".regel[data-bid]").forEach((el) => el.onclick = () => { st.pagina = "berichten"; st.berSel = el.dataset.bid; st.nieuwBericht = null; teken(); });
 }
 
 /* ---------- lijst + detail ---------- */
@@ -189,7 +198,7 @@ function tekenLijst() {
   const titels = { alles: "Alle open verzoeken", terugbel: "Terugbelverzoeken", vraag: "Vragen", afmelding: "Afmeldingen", mijn: "Mijn items", afgehandeld: "Afgehandeld" };
   zetKop("Balie-inbox", titels[st.filter]);
   const lijst = gefilterd();
-  if (!document.querySelector(".lijst")) {
+  if (!$("zoek")) {
     $("inhoud").innerHTML = `<div class="lijst"><div class="zoek"><input id="zoek" placeholder="Zoeken op naam of nummer…"><button class="knop p" id="ververs">&#8635; Vernieuwen</button></div><div class="items" id="items"></div></div><div class="detail" id="detail"></div>`;
     $("zoek").oninput = (e) => { st.zoek = e.target.value; tekenLijst(); };
     $("ververs").onclick = () => vernieuw(false);
@@ -229,6 +238,7 @@ function tekenDetail() {
     <div class="rij"><label style="margin:0">Status</label><select id="status" style="width:auto">${opties}</select>
       <label style="margin:0 0 0 10px">Toewijzen aan</label><select id="toewijs" style="width:auto">${beh}</select>
       ${g.email ? `<button class="knop" id="mail">&#9993; Mailen</button>` : ""}
+      <button class="knop" id="naar-collega">&#128172; Bericht aan collega</button>
       <button class="knop gevaar" id="weg" style="margin-left:auto">Verwijderen</button></div>
     <div class="kaart"><h2>Notities <span class="chip on" style="font-size:10.5px">&#128274; versleuteld</span></h2>
       ${it.notities.map((n) => `<div class="notitie"><div class="wie">${esc(n.wie)} · ${tijd(n.t)}</div>${esc(n.tekst)}</div>`).join("") || '<div class="zacht" style="font-size:13px">Nog geen notities.</div>'}
@@ -237,6 +247,7 @@ function tekenDetail() {
   $("pak").onclick = () => bijwerken(it, { in_behandeling_door: mijn ? null : st.toestand.naam }, mijn ? "Losgelaten" : "Opgepakt");
   if ($("bel")) $("bel").onclick = async () => { const r = await api().bel(g.telefoon); if (r.fout) toast(r.fout); else bijwerken(it, {}, `Gebeld naar ${g.telefoon}`); };
   if ($("mail")) $("mail").onclick = () => { window.location.href = `mailto:${encodeURIComponent(g.email)}?subject=${encodeURIComponent("Uw bericht aan Fysiotherapie Rozengracht")}`; };
+  $("naar-collega").onclick = () => { st.pagina = "berichten"; st.berSel = null; st.nieuwBericht = { aan: "", item_id: it.id, tekst: `Over ${g.naam} (${KIND[it.kind].toLowerCase()}): ` }; teken(); };
   $("status").onchange = (e) => bijwerken(it, { status: e.target.value }, `Status: ${STATUS[e.target.value]}`);
   $("toewijs").onchange = (e) => bijwerken(it, { toegewezen: e.target.value || null }, e.target.value ? `Toegewezen aan ${e.target.value}` : "Toewijzing verwijderd");
   $("weg").onclick = () => verwijder(it);
@@ -303,4 +314,132 @@ async function tekenSleutels() {
   $("inhoud").querySelectorAll("button[data-kid]").forEach((b) => b.onclick = async () => {
     const x = await api().zet_sleutel(b.dataset.kid, b.dataset.a === "1"); if (x.fout) toast(x.fout); tekenSleutels();
   });
+}
+
+
+/* ---------- berichten en herinneringen ---------- */
+function isDue(b) { return b.herinnering && !b.klaar && new Date(b.herinner_op) <= new Date(); }
+function ongelezen(b) { return b.voor_mij && !b.van_mij && !b.gelezen && !b.klaar; }
+function aantalBerichten() { return st.berichten.filter((b) => ongelezen(b) || isDue(b)).length; }
+function wieTekst(b) {
+  if (b.herinnering) return "Herinnering";
+  if (b.van_mij) return "Aan " + (b.aan === "*" ? "iedereen" : b.aan);
+  return b.van + (b.aan === "*" ? " → iedereen" : "");
+}
+function wanneer(iso) {
+  const d = new Date(iso);
+  return d.toLocaleDateString("nl-NL", { weekday: "short", day: "numeric", month: "short" }) + " " + d.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
+}
+
+async function haalBerichten(eerste) {
+  const r = await api().berichten();
+  if (r.fout) return;
+  const nieuw = r.berichten.filter((b) => ongelezen(b) && st.berGezien && !st.berGezien.has(b.id));
+  if (!eerste && nieuw.length) { api().piep(); toast(nieuw.length === 1 ? `Bericht van ${nieuw[0].van}: ${nieuw[0].tekst.slice(0, 60)}` : `${nieuw.length} nieuwe berichten`); }
+  st.berGezien = new Set(r.berichten.map((b) => b.id));
+  for (const b of r.berichten) {
+    if (isDue(b) && !st.herGemeld.has(b.id)) { st.herGemeld.add(b.id); api().piep(); toast("Herinnering: " + b.tekst.slice(0, 80)); }
+  }
+  st.berichten = r.berichten;
+}
+
+function kaartBerichten() {
+  const lijst = st.berichten.filter((b) => ongelezen(b) || isDue(b) || (b.herinnering && !b.klaar && new Date(b.herinner_op).toDateString() === new Date().toDateString()));
+  if (!lijst.length) return "";
+  return `<div class="kaart"><h2>&#128172; Berichten en herinneringen voor jou</h2>${lijst.slice(0, 6).map((b) => `
+    <div class="regel" data-bid="${b.id}"><span class="dot${isDue(b) ? " oranje" : ""}"></span><span style="flex:1"><b>${esc(wieTekst(b))}</b> · ${esc(b.tekst.slice(0, 90))}</span>
+    <span style="font-size:12px;color:#8a8a8a">${b.herinnering ? wanneer(b.herinner_op) : tijd(b.created_at)}</span></div>`).join("")}</div>`;
+}
+
+async function tekenBerichten() {
+  zetKop("Team", "Berichten en herinneringen");
+  if (!st.namen.length) { const n = await api().namen(); if (!n.fout) st.namen = n.namen; }
+  const f = st.berFilter;
+  const lijst = st.berichten.filter((b) => f === "voor" ? b.voor_mij && !b.herinnering && !b.van_mij
+    : f === "verstuurd" ? b.van_mij && !b.herinnering
+    : f === "herinneringen" ? b.herinnering : true)
+    .sort((a, b) => f === "herinneringen" ? new Date(a.herinner_op) - new Date(b.herinner_op) : 0);
+  const chip = (k, l) => `<button class="knop klein${f === k ? " p" : ""}" data-f="${k}">${l}</button>`;
+  $("inhoud").innerHTML = `<div class="lijst">
+      <div class="zoek" style="flex-wrap:wrap">${chip("voor", "Voor mij")}${chip("verstuurd", "Verstuurd")}${chip("herinneringen", "Herinneringen")}
+        <button class="knop p" id="ber-nieuw" style="margin-left:auto">+ Nieuw</button></div>
+      <div class="items">${lijst.length ? lijst.map((b) => `
+        <div class="item${b.id === st.berSel ? " sel" : ""}${b.klaar ? " af" : ""}" data-bid="${b.id}">
+          <div class="av" style="${b.herinnering ? "background:#fdf0db;color:#9a5f0c" : kleur(b.van)}">${b.herinnering ? "&#9200;" : esc(initialen(b.van_mij ? b.aan : b.van))}</div>
+          <div style="flex:1;min-width:0"><div class="r1">${ongelezen(b) || isDue(b) ? `<span class="dot${isDue(b) ? " oranje" : ""}"></span>` : ""}
+            <span class="${ongelezen(b) ? "vet" : ""}">${esc(wieTekst(b))}</span>${b.item_id ? '<span class="tag k-terugbel">Verzoek</span>' : ""}
+            <span class="t">${b.herinnering ? wanneer(b.herinner_op) : tijd(b.created_at)}</span></div>
+          <div class="r2">${esc(b.tekst)}</div></div></div>`).join("") : '<div class="leeg">Niets hier.</div>'}</div></div>
+    <div class="detail" id="ber-detail"></div>`;
+  $("inhoud").querySelectorAll("button[data-f]").forEach((b) => b.onclick = () => { st.berFilter = b.dataset.f; st.berSel = null; tekenBerichten(); });
+  $("ber-nieuw").onclick = () => { st.berSel = null; st.nieuwBericht = { aan: st.berFilter === "herinneringen" ? "__ik" : "", tekst: "" }; tekenBerichten(); };
+  $("inhoud").querySelectorAll(".item[data-bid]").forEach((el) => el.onclick = () => { st.berSel = el.dataset.bid; st.nieuwBericht = null; tekenBerichten(); });
+  const b = st.berichten.find((x) => x.id === st.berSel);
+  if (b) tekenBericht(b); else tekenNieuwBericht();
+}
+
+async function tekenBericht(b) {
+  if (ongelezen(b)) { await api().bericht_bij(b.id, { gelezen: true }); b.gelezen = true; tekenNav(); }
+  const it = b.item_id && st.items.find((i) => i.id === b.item_id);
+  $("ber-detail").innerHTML = `
+    <div class="dkop"><div class="av groot" style="${b.herinnering ? "background:#fdf0db;color:#9a5f0c" : kleur(b.van)}">${b.herinnering ? "&#9200;" : esc(initialen(b.van))}</div>
+      <div><div class="eyebrow">${b.herinnering ? "Herinnering" : "Bericht"}</div><h1>${esc(wieTekst(b))}</h1>
+      <div class="zacht" style="font-size:13px">${b.herinnering ? "Voor " + wanneer(b.herinner_op) : "Verstuurd " + wanneer(b.created_at)}</div></div></div>
+    ${isDue(b) ? '<div class="banner">&#9200; Deze herinnering staat klaar</div>' : ""}
+    <div class="kaart" style="white-space:pre-wrap;line-height:1.6">${esc(b.tekst)}</div>
+    ${it ? `<div class="kaart rij"><span class="tag k-${it.kind}">${KIND[it.kind]}</span><span style="flex:1">${esc(naam(it))}</span><button class="knop klein" id="ber-item">Verzoek openen</button></div>` : ""}
+    ${b.van_mij && !b.herinnering ? `<div class="zacht" style="font-size:12.5px">Gelezen door: ${b.gelezen_door.length ? esc(b.gelezen_door.join(", ")) : "nog niemand"}</div>` : ""}
+    <div class="rij">
+      ${!b.van_mij ? `<button class="knop p" id="ber-antw">Antwoorden</button>` : ""}
+      <button class="knop" id="ber-klaar">${b.klaar ? "Weer openzetten" : "&#10003; Klaar"}</button>
+      ${b.van_mij ? '<button class="knop gevaar" id="ber-weg">Verwijderen</button>' : ""}</div>`;
+  if ($("ber-item")) $("ber-item").onclick = () => { st.pagina = "lijst"; st.filter = "alles"; st.sel = it.id; teken(); };
+  if ($("ber-antw")) $("ber-antw").onclick = () => { st.berSel = null; st.nieuwBericht = { aan: b.van, item_id: b.item_id, tekst: "" }; tekenBerichten(); };
+  $("ber-klaar").onclick = async () => { const r = await api().bericht_bij(b.id, { klaar: !b.klaar }); if (r.fout) toast(r.fout); await haalBerichten(true); teken(); };
+  if ($("ber-weg")) $("ber-weg").onclick = async () => {
+    if (!confirm("Dit bericht verwijderen?")) return;
+    const r = await api().verwijder_bericht(b.id); if (r.fout) toast(r.fout); st.berSel = null; await haalBerichten(true); teken();
+  };
+}
+
+function tekenNieuwBericht() {
+  const nb = st.nieuwBericht || { aan: "", tekst: "" };
+  const it = nb.item_id && st.items.find((i) => i.id === nb.item_id);
+  const opties = [`<option value="">Kies…</option>`, `<option value="__ik"${nb.aan === "__ik" ? " selected" : ""}>Mezelf (herinnering)</option>`,
+    `<option value="*"${nb.aan === "*" ? " selected" : ""}>Iedereen</option>`,
+    ...st.namen.map((n) => `<option${n === nb.aan ? " selected" : ""}>${esc(n)}</option>`)].join("");
+  const morgen = new Date(Date.now() + 864e5); morgen.setHours(9, 0, 0, 0);
+  const pad = (x) => String(x).padStart(2, "0");
+  const lokaal = `${morgen.getFullYear()}-${pad(morgen.getMonth() + 1)}-${pad(morgen.getDate())}T09:00`;
+  $("ber-detail").innerHTML = `<div class="kaart" style="max-width:640px">
+    <h2>Nieuw bericht</h2>
+    <label for="nb-aan">Aan</label><select id="nb-aan">${opties}</select>
+    <div id="nb-her-veld"><label for="nb-her">Herinner mij op</label><input id="nb-her" type="datetime-local" value="${lokaal}"></div>
+    ${it ? `<label>Gekoppeld verzoek</label><div class="rij"><span class="tag k-${it.kind}">${KIND[it.kind]}</span><span>${esc(naam(it))}</span><button class="knop klein" id="nb-ontkoppel">Ontkoppelen</button></div>` : ""}
+    <label for="nb-tekst">Bericht</label><textarea id="nb-tekst" rows="5" placeholder="Bijv. Wil je mevrouw Visser terugbellen? Ze is na 15:00 bereikbaar.">${esc(nb.tekst || "")}</textarea>
+    <div id="nb-fout" class="fout"></div>
+    <div class="rij"><button class="knop p" id="nb-stuur">Versturen</button><span class="zacht" style="font-size:12px">&#128274; Versleuteld; alleen ontvanger en jij kunnen het lezen.</span></div>
+    ${!st.namen.length ? '<p class="klein">Er zijn nog geen andere collega\'s met een sleutel. Zodra iemand het programma installeert, verschijnt die hier.</p>' : ""}</div>`;
+  const toonHer = () => $("nb-her-veld").classList.toggle("verborgen", $("nb-aan").value !== "__ik");
+  $("nb-aan").onchange = () => { $("nb-fout").textContent = ""; toonHer(); }; toonHer();
+  $("nb-tekst").oninput = () => { $("nb-fout").textContent = ""; if (st.nieuwBericht) st.nieuwBericht.tekst = $("nb-tekst").value; };
+  if ($("nb-ontkoppel")) $("nb-ontkoppel").onclick = () => { nb.item_id = null; st.nieuwBericht = { ...nb, tekst: $("nb-tekst").value }; tekenNieuwBericht(); };
+  $("nb-stuur").onclick = async () => {
+    const aanKeuze = $("nb-aan").value, tekst = $("nb-tekst").value.trim();
+    if (!aanKeuze) { $("nb-fout").textContent = "Kies aan wie het bericht is."; return; }
+    if (!tekst) { $("nb-fout").textContent = "Typ een bericht."; return; }
+    let her = null;
+    if (aanKeuze === "__ik") {
+      if (!$("nb-her").value) { $("nb-fout").textContent = "Kies wanneer je herinnerd wilt worden."; return; }
+      her = new Date($("nb-her").value).toISOString();
+    }
+    const aan = aanKeuze === "__ik" ? st.toestand.naam : aanKeuze;
+    $("nb-stuur").disabled = true;
+    const r = await api().stuur_bericht(aan, tekst, nb.item_id || null, her);
+    $("nb-stuur").disabled = false;
+    if (r.fout) { $("nb-fout").textContent = r.fout; return; }
+    st.nieuwBericht = null; st.berFilter = aanKeuze === "__ik" ? "herinneringen" : "verstuurd";
+    toast(aanKeuze === "__ik" ? "Herinnering opgeslagen" : "Bericht verstuurd");
+    await haalBerichten(true); tekenBerichten();
+  };
 }

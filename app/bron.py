@@ -62,6 +62,19 @@ class WebsiteBron:
     def zet_sleutel(self, kid: str, actief: bool):
         return self._vraag("PATCH", f"/keys/{kid}", {"actief": actief})
 
+    # berichten en herinneringen
+    def berichten(self) -> list:
+        return self._vraag("GET", "/berichten").get("berichten", [])
+
+    def stuur_bericht(self, data: dict) -> dict:
+        return self._vraag("POST", "/berichten", data)
+
+    def werk_bericht_bij(self, id_, velden: dict):
+        return self._vraag("PATCH", f"/berichten/{id_}", velden)
+
+    def verwijder_bericht(self, id_):
+        return self._vraag("DELETE", f"/berichten/{id_}")
+
 
 class DemoBron:
     """Bootst de website-API na in een lokaal bestand. Handig om te oefenen."""
@@ -124,6 +137,36 @@ class DemoBron:
         for k in d["keys"]:
             if k["kid"] == kid:
                 k["actief"] = actief
+        self._schrijf(d)
+        return {"ok": True}
+
+    def berichten(self):
+        return sorted(self._lees().get("berichten", []), key=lambda b: b["created_at"], reverse=True)
+
+    def stuur_bericht(self, data):
+        d = self._lees()
+        b = {"id": str(uuid.uuid4()), "created_at": nu(), "van": data["van"], "aan": data["aan"],
+             "envelop": data["envelop"], "item_id": data.get("item_id"), "herinner_op": data.get("herinner_op"),
+             "gelezen_door": [], "klaar": False}
+        d.setdefault("berichten", []).append(b)
+        self._schrijf(d)
+        return {"bericht": b}
+
+    def werk_bericht_bij(self, id_, velden):
+        d = self._lees()
+        for b in d.get("berichten", []):
+            if b["id"] == id_:
+                if velden.get("gelezen_add") and velden["gelezen_add"] not in b["gelezen_door"]:
+                    b["gelezen_door"].append(velden["gelezen_add"])
+                if "klaar" in velden:
+                    b["klaar"] = bool(velden["klaar"])
+                self._schrijf(d)
+                return {"bericht": b}
+        raise ApiFout("Bericht niet gevonden")
+
+    def verwijder_bericht(self, id_):
+        d = self._lees()
+        d["berichten"] = [b for b in d.get("berichten", []) if b["id"] != id_]
         self._schrijf(d)
         return {"ok": True}
 
