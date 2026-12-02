@@ -24,7 +24,24 @@ import logica
 import opslag
 from bron import ApiFout, DemoBron, WebsiteBron
 
-VERSIE = "1.2.0"
+def _lees_versie():
+    try:
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "VERSIE"), encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return "0.0.0"
+
+
+VERSIE = _lees_versie()
+UPDATE_REPO = "PietFace/rozengracht-inbox"
+UPDATE_API = os.environ.get("RI_UPDATE_API", f"https://api.github.com/repos/{UPDATE_REPO}/releases/latest")
+
+
+def _versie_tuple(v):
+    try:
+        return tuple(int(x) for x in v.lstrip("v").split("."))
+    except ValueError:
+        return (0,)
 
 
 def bron_pad(*delen):
@@ -408,6 +425,62 @@ class Api:
         except Exception as e:
             return fout(e)
 
+    # ---------- updates ----------
+    def controleer_update(self):
+        """Kijkt op GitHub of er een nieuwere versie is."""
+        import urllib.request
+        try:
+            req = urllib.request.Request(UPDATE_API, headers={"Accept": "application/vnd.github+json",
+                                                              "User-Agent": f"RozengrachtInbox/{VERSIE}"})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                rel = json.loads(r.read().decode())
+            nieuw = rel.get("tag_name", "").lstrip("v")
+            zip_url = next((a["browser_download_url"] for a in rel.get("assets", [])
+                            if a.get("name") == "RozengrachtInbox.zip"), None)
+            self._update = {"versie": nieuw, "url": zip_url}
+            return {"huidig": VERSIE, "nieuw": nieuw,
+                    "beschikbaar": bool(zip_url) and _versie_tuple(nieuw) > _versie_tuple(VERSIE)}
+        except Exception as e:
+            return {"huidig": VERSIE, "beschikbaar": False, "fout": f"Kon niet controleren op updates: {e}"}
+
+    def bijwerken(self):
+        """Downloadt de nieuwe versie, vervangt de programmabestanden en herstart."""
+        import io
+        import urllib.request
+        import zipfile
+        upd = getattr(self, "_update", None)
+        if not upd or not upd.get("url"):
+            return {"fout": "Geen update gevonden. Controleer eerst op updates."}
+        try:
+            req = urllib.request.Request(upd["url"], headers={"User-Agent": f"RozengrachtInbox/{VERSIE}"})
+            with urllib.request.urlopen(req, timeout=120) as r:
+                data = r.read()
+            z = zipfile.ZipFile(io.BytesIO(data))
+            namen = z.namelist()
+            if "RozengrachtInbox/app/main.py" not in namen or "RozengrachtInbox/VERSIE" not in namen:
+                return {"fout": "Het updatebestand is niet compleet; er is niets veranderd."}
+            if z.read("RozengrachtInbox/VERSIE").decode().strip() != upd["versie"]:
+                return {"fout": "Het updatebestand heeft een onverwachte versie; er is niets veranderd."}
+            doel = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            bestanden = [n for n in namen if n.startswith("RozengrachtInbox/") and not n.endswith("/")]
+            # Eerst alles naast de oude bestanden neerzetten, daarna pas vervangen.
+            klaar = []
+            for n in bestanden:
+                rel = n[len("RozengrachtInbox/"):]
+                if ".." in rel.split("/"):
+                    continue
+                pad = os.path.join(doel, *rel.split("/"))
+                os.makedirs(os.path.dirname(pad), exist_ok=True)
+                with open(pad + ".nieuw", "wb") as f:
+                    f.write(z.read(n))
+                klaar.append(pad)
+            for pad in klaar:
+                os.replace(pad + ".nieuw", pad)
+            threading.Thread(target=_herstart, daemon=True).start()
+            return {"ok": True, "versie": upd["versie"]}
+        except Exception as e:
+            return {"fout": f"Bijwerken mislukt: {e}. Er is niets veranderd, of start het programma opnieuw."}
+
     def demo_voorbeelden(self):
         if isinstance(self.bron, DemoBron):
             self.bron.voeg_voorbeelden_toe()
@@ -417,7 +490,8 @@ class Api:
 PUBLIEK = {"toestand", "installeer", "ontgrendel", "vergrendel", "haal_op", "werk_bij", "notitie",
            "verwijder", "bel", "piep", "instellingen", "bewaar_instellingen", "test_mail", "sleutels",
            "zet_sleutel", "koppel_website", "demo_voorbeelden", "hartslag", "snelkoppeling",
-           "namen", "berichten", "stuur_bericht", "bericht_bij", "verwijder_bericht"}
+           "namen", "berichten", "stuur_bericht", "bericht_bij", "verwijder_bericht",
+           "controleer_update", "bijwerken"}
 SLOT = os.path.join(opslag.MAP, "draait.json")
 
 
@@ -474,6 +548,25 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             uit = fout(e)
         self._stuur(200, json.dumps(uit).encode(), "application/json")
+
+
+_SERVER = None
+
+
+def _herstart():
+    """Na een update: deze versie stoppen en de nieuwe starten."""
+    time.sleep(1.5)
+    if _SERVER:
+        _SERVER.shutdown()
+    try:
+        os.remove(SLOT)
+    except OSError:
+        pass
+    exe = sys.executable
+    if exe.lower().endswith("python.exe") and os.path.exists(exe[:-10] + "pythonw.exe"):
+        exe = exe[:-10] + "pythonw.exe"
+    subprocess.Popen([exe, os.path.abspath(__file__)], cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    os._exit(0)
 
 
 def zoek_edge():
@@ -573,7 +666,9 @@ def start():
     if al_actief():
         return
     threading.Thread(target=maak_snelkoppeling, daemon=True).start()
+    global _SERVER
     srv = Server(Api())
+    _SERVER = srv
     poort = srv.server_address[1]
     url = f"http://127.0.0.1:{poort}/index.html?t={srv.token}"
     with open(SLOT, "w", encoding="utf-8") as f:

@@ -90,6 +90,8 @@ async function startApp() {
   $("knop-vergrendel").onclick = async () => { clearTimeout(st.timer); await api().vergrendel(); st.items = []; st.gezien = null; toonSlot(); };
   const inst = await api().instellingen(); st.interval = inst.interval_sec || 30;
   await vernieuw(true);
+  controleerUpdate();
+  setInterval(controleerUpdate, 6 * 3600 * 1000);
 }
 
 async function vernieuw(eerste) {
@@ -441,5 +443,26 @@ function tekenNieuwBericht() {
     st.nieuwBericht = null; st.berFilter = aanKeuze === "__ik" ? "herinneringen" : "verstuurd";
     toast(aanKeuze === "__ik" ? "Herinnering opgeslagen" : "Bericht verstuurd");
     await haalBerichten(true); tekenBerichten();
+  };
+}
+
+
+/* ---------- updates ---------- */
+async function controleerUpdate() {
+  const r = await api().controleer_update();
+  const el = $("update-balk");
+  if (!r.beschikbaar) { if (el) el.remove(); return; }
+  if (el) return;
+  const balk = document.createElement("div");
+  balk.id = "update-balk"; balk.className = "update-balk";
+  balk.innerHTML = `<span>&#11015; Nieuwe versie <b>${esc(r.nieuw)}</b> beschikbaar (je hebt ${esc(r.huidig)}).</span><button class="knop p klein" id="update-knop">Bijwerken</button>`;
+  document.querySelector(".kopbalk").after(balk);
+  $("update-knop").onclick = async () => {
+    $("update-knop").disabled = true; $("update-knop").textContent = "Bezig…";
+    const x = await api().bijwerken();
+    if (x.fout) { toast(x.fout); $("update-knop").disabled = false; $("update-knop").textContent = "Bijwerken"; return; }
+    clearTimeout(st.timer);
+    document.body.innerHTML = `<div class="volscherm"><div class="kaart midden" style="width:440px;text-align:center"><img src="logo.png" class="logo-groot"><h1>Bijgewerkt naar ${esc(x.versie)}</h1><p class="zacht">Het programma start opnieuw in een nieuw venster. Dit venster mag je sluiten.</p></div></div>`;
+    setTimeout(() => window.close(), 4000);
   };
 }

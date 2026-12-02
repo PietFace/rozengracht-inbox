@@ -89,3 +89,4 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--cyaan);outline-o
 table.sl{width:100%;border-collapse:collapse;font-size:13px}
 table.sl td,table.sl th{text-align:left;padding:8px 6px;border-bottom:1px solid #f0f0f0}
 table.sl th{color:#7a7a7a;font-weight:600}
+.update-balk{display:flex;align-items:center;gap:12px;justify-content:center;background:#fdf0db;color:#8a5a12;font-size:13px;padding:6px 16px;flex-shrink:0}
