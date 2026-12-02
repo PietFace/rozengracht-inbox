@@ -7,7 +7,7 @@ formulieren van de website op en ontsleutelt ze alleen op deze pc.
 
 **Via GitHub (aanbevolen):** zet deze map in een privé-repository. De workflow in
 `.github/workflows/build.yml` bouwt bij elke push op een Windows-machine `RozengrachtInbox.exe`.
-Je vindt die onder Actions → laatste run → Artifacts. Met een tag (bijv. `v1.0.0`) komt hij ook onder Releases.
+Je vindt die onder Actions → laatste run → Artifacts. Op main maakt de workflow ook een release met de versie uit het bestand `VERSIE`. Verhoog dat getal bij een nieuwe versie.
 
 **Op je eigen pc:** installeer Python 3.12 van python.org (met "Add to PATH") en dubbelklik
 `bouw_op_eigen_pc.bat`. De exe komt in `dist\`.
