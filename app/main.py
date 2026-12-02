@@ -19,7 +19,9 @@ import traceback
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import ai
 import crypto_kern
+import filter as anoniem
 import logica
 import opslag
 from bron import ApiFout, DemoBron, WebsiteBron
@@ -170,8 +172,10 @@ class Api:
             with self.lock:
                 rijen = self.bron.items()
             uit = []
+            self._laatste = {}
             for r in rijen:
                 g = self._ontsleutel(r["payload"], lambda x: x)
+                self._laatste[r["id"]] = (r, g)
                 notities = []
                 for n in r.get("notities") or []:
                     tekst = self._ontsleutel(n["envelop"], lambda x: x.get("tekst", ""))
@@ -276,6 +280,9 @@ class Api:
             "behandelaars": "\n".join(f"{n} = {m}" for n, m in c.get("behandelaars", {}).items()),
             "smtp": {**c.get("smtp", {}), "wachtwoord": ""},
             "smtp_ww_ingesteld": bool(c.get("smtp", {}).get("wachtwoord")),
+            "ai": {"aan": bool(c.get("ai", {}).get("aan")), "model": c.get("ai", {}).get("model") or ai.STANDAARD_MODEL,
+                   "info": c.get("ai", {}).get("info") or ai.STANDAARD_INFO,
+                   "sleutel_ingesteld": bool(c.get("ai", {}).get("sleutel"))},
             "map": opslag.MAP,
         }
 
@@ -292,6 +299,12 @@ class Api:
             smtp = {**self.cfg.get("smtp", {}), **{k: v for k, v in (d.get("smtp") or {}).items() if k != "wachtwoord"}}
             if (d.get("smtp") or {}).get("wachtwoord"):
                 smtp["wachtwoord"] = self.kluis.dicht(d["smtp"]["wachtwoord"])
+            a_in = d.get("ai") or {}
+            a = {**self.cfg.get("ai", {}), "aan": bool(a_in.get("aan")),
+                 "model": (a_in.get("model") or ai.STANDAARD_MODEL).strip(), "info": a_in.get("info") or ""}
+            if a_in.get("sleutel"):
+                a["sleutel"] = self.kluis.dicht(a_in["sleutel"].strip())
+            self.cfg["ai"] = a
             self.cfg.update({"behandelaars": beh, "smtp": smtp,
                              "interval_sec": max(10, int(d.get("interval_sec") or 30)),
                              "te_lang_uur": max(1, int(d.get("te_lang_uur") or 4))})
@@ -425,6 +438,68 @@ class Api:
         except Exception as e:
             return fout(e)
 
+    # ---------- antwoorden per mail, met AI-concept ----------
+    def _item(self, id_):
+        r, g = getattr(self, "_laatste", {}).get(id_, (None, None))
+        if not g:
+            raise ValueError("Verzoek niet gevonden of niet leesbaar. Vernieuw de lijst.")
+        return r, g
+
+    def antwoord_voorbereiden(self, id_):
+        try:
+            r, g = self._item(id_)
+            vraag = "\n".join(x for x in [g.get("onderwerp") and f"Onderwerp: {g['onderwerp']}",
+                                           g.get("bericht")] if x) or "(geen tekst ingevuld)"
+            tekst_ai, wijzigingen = anoniem.anonimiseer(vraag, g)
+            c = self.cfg
+            return {"aan": g.get("email") or "", "naam": g.get("naam") or "",
+                    "onderwerp": "Uw vraag aan Fysiotherapie Rozengracht",
+                    "ai_aan": bool(c.get("ai", {}).get("aan")), "tekst_ai": tekst_ai,
+                    "wijzigingen": wijzigingen, "waarschuwing": anoniem.waarschuwing(tekst_ai),
+                    "afzender": c.get("smtp", {}).get("afzender", ""),
+                    "mail_klaar": bool(c.get("smtp", {}).get("server") and c.get("smtp", {}).get("wachtwoord"))}
+        except Exception as e:
+            return fout(e)
+
+    def ai_concept(self, id_, tekst_ai):
+        try:
+            r, g = self._item(id_)
+            a = self.cfg.get("ai", {})
+            if not a.get("aan"):
+                return {"fout": "AI-concepten staan uit (Instellingen → AI-concepten)."}
+            concept = ai.maak_concept(tekst_ai, a.get("info", ""), self.kluis.open(a.get("sleutel", "")), a.get("model"))
+            concept = concept.replace("[NAAM]", g.get("naam") or "")
+            self.bron.werk_bij(id_, {"log_add": {"wie": self.cfg["naam"], "tekst": "AI-concept gemaakt (geanonimiseerde vraag)"}})
+            return {"concept": concept}
+        except ai.AIFout as e:
+            return {"fout": str(e)}
+        except Exception as e:
+            return fout(e)
+
+    def verstuur_antwoord(self, id_, onderwerp, tekst, afhandelen=True, ai_gebruikt=False):
+        try:
+            r, g = self._item(id_)
+            aan = (g.get("email") or "").strip()
+            if "@" not in aan:
+                return {"fout": "Dit verzoek heeft geen e-mailadres."}
+            if not (tekst or "").strip():
+                return {"fout": "Het antwoord is leeg."}
+            if "[" in tekst and "]" in tekst:
+                return {"fout": "Er staan nog [vierkante haken] in het antwoord. Vul die eerst in of haal ze weg."}
+            smtp = self.cfg.get("smtp", {})
+            if not smtp.get("server"):
+                return {"fout": "De mailserver is nog niet ingesteld (Instellingen → Mail)."}
+            logica.verstuur_mail(smtp, self.kluis.open(smtp.get("wachtwoord", "")), aan,
+                                 (onderwerp or "Uw vraag aan Fysiotherapie Rozengracht").strip(), tekst.strip())
+            velden = {"log_add": {"wie": self.cfg["naam"],
+                                  "tekst": "Beantwoord per mail" + (" (met AI-concept)" if ai_gebruikt else "")}}
+            if afhandelen:
+                velden["status"] = "afgehandeld"
+            self.bron.werk_bij(id_, velden)
+            return {"ok": True}
+        except Exception as e:
+            return {"fout": f"Versturen mislukt: {e}"}
+
     # ---------- updates ----------
     def controleer_update(self):
         """Kijkt op GitHub of er een nieuwere versie is."""
@@ -491,7 +566,8 @@ PUBLIEK = {"toestand", "installeer", "ontgrendel", "vergrendel", "haal_op", "wer
            "verwijder", "bel", "piep", "instellingen", "bewaar_instellingen", "test_mail", "sleutels",
            "zet_sleutel", "koppel_website", "demo_voorbeelden", "hartslag", "snelkoppeling",
            "namen", "berichten", "stuur_bericht", "bericht_bij", "verwijder_bericht",
-           "controleer_update", "bijwerken"}
+           "controleer_update", "bijwerken",
+           "antwoord_voorbereiden", "ai_concept", "verstuur_antwoord"}
 SLOT = os.path.join(opslag.MAP, "draait.json")
 
 

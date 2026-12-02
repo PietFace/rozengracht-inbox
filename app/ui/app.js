@@ -17,7 +17,7 @@ const STATUS = { nieuw: "Nieuw", gebeld: "Gebeld", ingepland: "Ingepland", verwe
 const ONDERWERP = { nieuwe_klacht: "Nieuwe klacht", na_operatie: "Na een operatie", sportblessure: "Sportblessure", vergoeding: "Vraag over vergoeding", anders: "Anders" };
 const AV_KLEUR = ["background:#e2f3f6;color:#0A7C8F", "background:#fdf0db;color:#9a5f0c", "background:#F1ECE4;color:#6b5a3e", "background:#e6eef0;color:#0A4A58"];
 
-const st = { berichten: [], berGezien: null, herGemeld: new Set(), berFilter: "voor", berSel: null, nieuwBericht: null, namen: [], toestand: null, items: [], gezien: null, pagina: "dagstart", filter: "alles", sel: null, zoek: "", teLang: 4, behandelaars: [], timer: null, interval: 30 };
+const st = { antwoord: null, berichten: [], berGezien: null, herGemeld: new Set(), berFilter: "voor", berSel: null, nieuwBericht: null, namen: [], toestand: null, items: [], gezien: null, pagina: "dagstart", filter: "alles", sel: null, zoek: "", teLang: 4, behandelaars: [], timer: null, interval: 30 };
 
 /* ---------- hulpjes ---------- */
 function toast(t) { const el = $("toast"); el.textContent = t; el.classList.remove("verborgen"); clearTimeout(el._t); el._t = setTimeout(() => el.classList.add("verborgen"), 4000); }
@@ -212,7 +212,7 @@ function tekenLijst() {
       <div style="flex:1;min-width:0"><div class="r1">${i.status === "nieuw" ? `<span class="dot${teLang(i) ? " oranje" : ""}"></span>` : ""}<span class="${i.status === "nieuw" ? "vet" : ""}">${esc(naam(i))}</span>
       <span class="tag k-${i.status === "afgehandeld" ? "af" : i.kind}">${i.status === "afgehandeld" ? "Afgehandeld" : KIND[i.kind]}</span><span class="t">${tijd(i.created_at)}</span></div>
       <div class="r2">${esc(samenvatting(i))}</div></div></div>`).join("") : '<div class="leeg">Niets te zien hier.</div>';
-  $("items").querySelectorAll(".item").forEach((el) => el.onclick = () => { st.sel = el.dataset.id; tekenLijst(); });
+  $("items").querySelectorAll(".item").forEach((el) => el.onclick = () => { if (st.sel !== el.dataset.id) st.antwoord = null; st.sel = el.dataset.id; tekenLijst(); });
   tekenDetail();
 }
 
@@ -237,9 +237,10 @@ function tekenDetail() {
     ${it.laat ? '<div class="banner">&#9888; Afgemeld binnen 24 uur voor de afspraak</div>' : ""}
     ${it.in_behandeling_door && !mijn ? `<div class="banner blauw">In behandeling door ${esc(it.in_behandeling_door)}</div>` : ""}
     <div class="kaart velden">${v.join("")}</div>
+    <div id="antwoord-paneel"></div>
     <div class="rij"><label style="margin:0">Status</label><select id="status" style="width:auto">${opties}</select>
       <label style="margin:0 0 0 10px">Toewijzen aan</label><select id="toewijs" style="width:auto">${beh}</select>
-      ${g.email ? `<button class="knop" id="mail">&#9993; Mailen</button>` : ""}
+      ${g.email ? `<button class="knop" id="antwoord-knop">&#9993; Antwoorden per mail</button>` : ""}
       <button class="knop" id="naar-collega">&#128172; Bericht aan collega</button>
       <button class="knop gevaar" id="weg" style="margin-left:auto">Verwijderen</button></div>
     <div class="kaart"><h2>Notities <span class="chip on" style="font-size:10.5px">&#128274; versleuteld</span></h2>
@@ -248,7 +249,8 @@ function tekenDetail() {
     <div class="kaart log"><h2 style="margin-bottom:4px">Logboek</h2>${it.log.map((l) => `<div>${tijd(l.t)} · ${esc(l.tekst)}${l.wie && l.wie !== "website" ? " · " + esc(l.wie) : ""}</div>`).join("")}</div>`;
   $("pak").onclick = () => bijwerken(it, { in_behandeling_door: mijn ? null : st.toestand.naam }, mijn ? "Losgelaten" : "Opgepakt");
   if ($("bel")) $("bel").onclick = async () => { const r = await api().bel(g.telefoon); if (r.fout) toast(r.fout); else bijwerken(it, {}, `Gebeld naar ${g.telefoon}`); };
-  if ($("mail")) $("mail").onclick = () => { window.location.href = `mailto:${encodeURIComponent(g.email)}?subject=${encodeURIComponent("Uw bericht aan Fysiotherapie Rozengracht")}`; };
+  if ($("antwoord-knop")) $("antwoord-knop").onclick = () => openAntwoord(it);
+  if (st.antwoord && st.antwoord.id === it.id) tekenAntwoord(it);
   $("naar-collega").onclick = () => { st.pagina = "berichten"; st.berSel = null; st.nieuwBericht = { aan: "", item_id: it.id, tekst: `Over ${g.naam} (${KIND[it.kind].toLowerCase()}): ` }; teken(); };
   $("status").onchange = (e) => bijwerken(it, { status: e.target.value }, `Status: ${STATUS[e.target.value]}`);
   $("toewijs").onchange = (e) => bijwerken(it, { toegewezen: e.target.value || null }, e.target.value ? `Toegewezen aan ${e.target.value}` : "Toewijzing verwijderd");
@@ -275,7 +277,7 @@ async function tekenInstellingen() {
       <textarea id="i-beh" rows="6" style="margin-top:8px">${esc(c.behandelaars)}</textarea>
       <label>Elke hoeveel seconden ophalen</label><input id="i-int" type="number" min="10" value="${c.interval_sec}">
       <label>Na hoeveel uur is iets "te lang open"</label><input id="i-lang" type="number" min="1" value="${c.te_lang_uur}"></div>
-    <div class="kaart"><h2>Afmeldmail versturen</h2>
+    <div class="kaart"><h2>Mail</h2><p class="zacht" style="font-size:12.5px;margin:0">Gebruikt voor de afmeldmail en voor "Antwoorden per mail".</p>
       <div class="keuze"><label><input type="checkbox" id="i-aan" ${c.smtp.aan ? "checked" : ""}> Bij een afmelding een kale mail naar de behandelaar sturen</label></div>
       <label>Mailserver (SMTP)</label><input id="i-srv" value="${esc(c.smtp.server)}" placeholder="mail.fysiotherapie-rozengracht.nl">
       <label>Poort</label><input id="i-poort" type="number" value="${esc(c.smtp.poort)}">
@@ -283,6 +285,13 @@ async function tekenInstellingen() {
       <label>Wachtwoord ${c.smtp_ww_ingesteld ? "(ingesteld, laat leeg om te houden)" : ""}</label><input id="i-ww" type="password">
       <label>Afzender</label><input id="i-afz" value="${esc(c.smtp.afzender)}">
       <div class="rij" style="margin-top:10px"><input id="i-test" placeholder="Testmail naar…" style="flex:1"><button class="knop" id="i-testknop">Test</button></div></div></div>
+    <div class="kaart"><h2>AI-concepten voor antwoorden</h2>
+      <p class="zacht" style="font-size:12.5px;margin:0">Bij "Antwoorden per mail" kan de AI (Claude van Anthropic) een concept schrijven. Het programma haalt eerst naam, contactgegevens, adres en datums weg en maakt beroep, werkgever, ziekenhuis en leeftijd algemener. Alleen die geanonimiseerde vraag en de praktijkinformatie hieronder gaan naar de AI. De balie leest het concept altijd na.</p>
+      <div class="keuze"><label><input type="checkbox" id="ai-aan" ${c.ai.aan ? "checked" : ""}> AI-concepten gebruiken</label></div>
+      <div class="twee"><div><label>API-sleutel ${c.ai.sleutel_ingesteld ? "(ingesteld, laat leeg om te houden)" : ""}</label><input id="ai-sleutel" type="password" placeholder="sk-ant-…"></div>
+      <div><label>Model</label><input id="ai-model" value="${esc(c.ai.model)}"></div></div>
+      <label>Praktijkinformatie voor de AI (tarieven, vergoedingen, openingstijden; geen patiëntgegevens)</label>
+      <textarea id="ai-info" rows="7">${esc(c.ai.info)}</textarea></div>
     ${c.modus === "demo" ? `<div class="kaart"><h2>Koppelen aan de website</h2>
       <p class="zacht" style="font-size:12.5px;margin:0">Je oefent nu met demo-gegevens. Koppel dit programma aan de echte website; je naam, sleutel en wachtwoord blijven hetzelfde. De demo-verzoeken worden verwijderd.</p>
       <div class="twee" style="margin-top:6px"><div><label>Websiteadres</label><input id="k-url" placeholder="https://www.fysiotherapie-rozengracht.nl"></div>
@@ -290,6 +299,7 @@ async function tekenInstellingen() {
       <div class="rij" style="margin-top:12px"><button class="knop p" id="k-knop">Koppelen</button><span id="k-fout" class="fout" style="margin:0"></span></div></div>` : ""}
     <div class="rij"><button class="knop p" id="i-bewaar">Opslaan</button><button class="knop" id="i-lnk">Snelkoppeling op bureaublad</button><span class="zacht" style="font-size:12px">Gegevens van deze pc staan in ${esc(c.map)} · sleutel ${esc(c.kid)} · ${c.modus === "demo" ? "demo-modus" : esc(c.site_url)}</span></div></div>`;
   const verzamel = () => ({ behandelaars: $("i-beh").value, interval_sec: $("i-int").value, te_lang_uur: $("i-lang").value,
+    ai: { aan: $("ai-aan").checked, sleutel: $("ai-sleutel").value, model: $("ai-model").value.trim(), info: $("ai-info").value },
     smtp: { aan: $("i-aan").checked, server: $("i-srv").value.trim(), poort: parseInt($("i-poort").value) || 587, gebruiker: $("i-gebr").value.trim(), wachtwoord: $("i-ww").value, afzender: $("i-afz").value.trim() } });
   $("i-bewaar").onclick = async () => { const r = await api().bewaar_instellingen(verzamel()); if (r.fout) toast(r.fout); else { st.interval = Math.max(10, parseInt($("i-int").value) || 30); toast("Opgeslagen"); } };
   if ($("k-knop")) $("k-knop").onclick = async () => {
@@ -464,5 +474,58 @@ async function controleerUpdate() {
     clearTimeout(st.timer);
     document.body.innerHTML = `<div class="volscherm"><div class="kaart midden" style="width:440px;text-align:center"><img src="logo.png" class="logo-groot"><h1>Bijgewerkt naar ${esc(x.versie)}</h1><p class="zacht">Het programma start opnieuw in een nieuw venster. Dit venster mag je sluiten.</p></div></div>`;
     setTimeout(() => window.close(), 4000);
+  };
+}
+
+
+/* ---------- antwoorden per mail (met AI-concept) ---------- */
+async function openAntwoord(it) {
+  const r = await api().antwoord_voorbereiden(it.id);
+  if (r.fout) { toast(r.fout); return; }
+  st.antwoord = { id: it.id, ...r, tekst: `Beste ${r.naam},\n\n\n\nMet vriendelijke groet,\nFysiotherapie Rozengracht`, ai_gebruikt: false, afhandelen: true };
+  tekenAntwoord(it);
+  $("antwoord-paneel").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function markeer(t) {
+  return esc(t).replace(/\[[A-Z-]+\]/g, (m) => `<span class="ph">${m}</span>`)
+    .replace(/(iemand (?:in|bij|die)[^.,;]*?|kantoormedewerker|beroepschauffeur|een ziekenhuis|een school|werk bij een werkgever|in de (?:twintig|dertig|veertig|vijftig|zestig|zeventig|tachtig|negentig)|rond de twintig|minderjarig)(?=[\s.,;]|$)/g, (m) => `<span class="alg">${m}</span>`);
+}
+
+function tekenAntwoord(it) {
+  const a = st.antwoord, p = $("antwoord-paneel");
+  if (!p || !a) return;
+  p.innerHTML = `<div class="kaart" style="display:flex;flex-direction:column;gap:10px">
+    <div class="rij"><h2 style="margin:0">Antwoorden per mail</h2><span class="zacht" style="font-size:12.5px">aan ${esc(a.aan)}${a.afzender ? " · vanaf " + esc(a.afzender) : ""}</span>
+      <button class="knop klein" id="aw-sluit" style="margin-left:auto">Sluiten</button></div>
+    ${a.ai_aan ? `<div class="ai-blok"><div class="rij" style="margin-bottom:6px"><b style="font-size:13px">&#128737; Dit gaat naar de AI</b>
+        <span class="zacht" style="font-size:12px">${a.wijzigingen.length} gegevens weggehaald of algemener gemaakt</span></div>
+      <div style="font-size:13px;line-height:1.6;white-space:pre-wrap">${markeer(a.tekst_ai)}</div>
+      ${a.waarschuwing ? `<div class="banner" style="margin-top:8px">${esc(a.waarschuwing)}</div>` : ""}
+      <button class="knop p klein" id="aw-ai" style="margin-top:8px">&#10024; Concept laten maken</button></div>` : ""}
+    <label style="margin:0">Onderwerp</label><input id="aw-onderwerp" value="${esc(a.onderwerp)}">
+    <label style="margin:0">Bericht</label><textarea id="aw-tekst" rows="10">${esc(a.tekst)}</textarea>
+    <div class="keuze"><label><input type="checkbox" id="aw-af" ${a.afhandelen ? "checked" : ""}> Daarna op "Afgehandeld" zetten</label></div>
+    <div id="aw-fout" class="fout" style="margin:0"></div>
+    ${a.mail_klaar ? "" : '<div class="banner">De mailserver is nog niet ingesteld. Doe dat eerst bij Instellingen → Mail.</div>'}
+    <div class="rij"><button class="knop p" id="aw-stuur">Versturen</button><span class="zacht" style="font-size:12px">Gewone mail: zet er geen medische details in.</span></div></div>`;
+  $("aw-sluit").onclick = () => { st.antwoord = null; p.innerHTML = ""; };
+  $("aw-onderwerp").oninput = (e) => a.onderwerp = e.target.value;
+  $("aw-tekst").oninput = (e) => { a.tekst = e.target.value; $("aw-fout").textContent = ""; };
+  $("aw-af").onchange = (e) => a.afhandelen = e.target.checked;
+  if ($("aw-ai")) $("aw-ai").onclick = async () => {
+    $("aw-ai").disabled = true; $("aw-ai").textContent = "Concept wordt gemaakt…";
+    const r = await api().ai_concept(a.id, a.tekst_ai);
+    $("aw-ai").disabled = false; $("aw-ai").innerHTML = "&#10024; Opnieuw maken";
+    if (r.fout) { $("aw-fout").textContent = r.fout; return; }
+    a.tekst = r.concept; a.ai_gebruikt = true; $("aw-tekst").value = r.concept; $("aw-tekst").focus();
+  };
+  $("aw-stuur").onclick = async () => {
+    if (!confirm(`Dit antwoord versturen naar ${a.aan}?`)) return;
+    $("aw-stuur").disabled = true;
+    const r = await api().verstuur_antwoord(a.id, a.onderwerp, $("aw-tekst").value, a.afhandelen, a.ai_gebruikt);
+    $("aw-stuur").disabled = false;
+    if (r.fout) { $("aw-fout").textContent = r.fout; return; }
+    toast("Antwoord verstuurd"); st.antwoord = null; vernieuw(false);
   };
 }

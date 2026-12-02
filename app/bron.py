@@ -181,7 +181,7 @@ class DemoBron:
                           "behandelaar": "", "verwijzing": "nee", "bericht": ""}, 50),
             ("vraag", {"type": "vraag", "naam": "Petra Hoekstra", "telefoon": "06-23456789",
                        "email": "petra@voorbeeld.nl", "behandelaar": "",
-                       "bericht": "Wordt dry needling vergoed vanuit mijn aanvullende verzekering?"}, 140),
+                       "bericht": "Hoi, ik ben juf op De Wilgen en heb sinds mijn knieoperatie in het MCL vorige maand veel last na een dag voor de klas staan. Wordt dry needling vergoed vanuit mijn aanvullende verzekering bij Zilveren Kruis? Groet, Petra Hoekstra, 06-23456789"}, 140),
             ("afmelding", {"type": "afmelding", "naam": "Sjoerd Bakker", "telefoon": "06-87654321",
                            "behandelaar": aantal_afmelding_behandelaar,
                            "afspraak_datum": morgen.strftime("%Y-%m-%d"), "afspraak_tijd": "10:30",
