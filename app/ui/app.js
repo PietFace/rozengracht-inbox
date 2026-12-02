@@ -210,7 +210,7 @@ function tekenLijst() {
     <div class="item${i.id === st.sel ? " sel" : ""}${i.status === "afgehandeld" ? " af" : ""}" data-id="${i.id}">
       <div class="av" style="${kleur(naam(i))}">${esc(initialen(naam(i)))}</div>
       <div style="flex:1;min-width:0"><div class="r1">${i.status === "nieuw" ? `<span class="dot${teLang(i) ? " oranje" : ""}"></span>` : ""}<span class="${i.status === "nieuw" ? "vet" : ""}">${esc(naam(i))}</span>
-      <span class="tag k-${i.status === "afgehandeld" ? "af" : i.kind}">${i.status === "afgehandeld" ? "Afgehandeld" : KIND[i.kind]}</span><span class="t">${tijd(i.created_at)}</span></div>
+      <span class="tag k-${i.status === "afgehandeld" ? "af" : i.kind}">${i.status === "afgehandeld" ? "Afgehandeld" : KIND[i.kind]}</span>${i.bron === "email" ? '<span class="tag k-vraag">E-mail</span>' : ""}<span class="t">${tijd(i.created_at)}</span></div>
       <div class="r2">${esc(samenvatting(i))}</div></div></div>`).join("") : '<div class="leeg">Niets te zien hier.</div>';
   $("items").querySelectorAll(".item").forEach((el) => el.onclick = () => { if (st.sel !== el.dataset.id) st.antwoord = null; st.sel = el.dataset.id; tekenLijst(); });
   tekenDetail();
@@ -232,9 +232,10 @@ function tekenDetail() {
   const beh = ['<option value="">Niemand</option>', ...st.behandelaars.map((b) => `<option${b === it.toegewezen ? " selected" : ""}>${esc(b)}</option>`)].join("");
   d.innerHTML = `
     <div class="dkop"><div class="av groot" style="${kleur(g.naam)}">${esc(initialen(g.naam))}</div>
-      <div><div class="eyebrow">${KIND[it.kind]}</div><h1>${esc(g.naam)}</h1><div class="zacht" style="font-size:13px">Ontvangen ${tijd(it.created_at)} via website</div></div>
+      <div><div class="eyebrow">${KIND[it.kind]}</div><h1>${esc(g.naam)}</h1><div class="zacht" style="font-size:13px">Ontvangen ${tijd(it.created_at)} ${it.bron === "email" ? "per e-mail" : it.bron === "balie" ? "aan de balie" : "via website"}</div></div>
       <div class="acties"><button class="knop" id="pak">${mijn ? "&#10005; Loslaten" : "&#9733; Ik pak hem"}</button>${g.telefoon ? `<button class="knop p" id="bel">&#9742; Bel ${esc(g.telefoon)}</button>` : ""}</div></div>
     ${it.laat ? '<div class="banner">&#9888; Afgemeld binnen 24 uur voor de afspraak</div>' : ""}
+    ${it.bron === "email" && it.kind === "afmelding" ? `<div class="banner blauw">Automatisch herkend uit een e-mail. Controleer ${it.wanneer === "datum onbekend" || !g.behandelaar ? "<b>datum, tijd en behandelaar</b>" : "datum, tijd en behandelaar"} in het bericht hieronder.</div>` : ""}
     ${it.in_behandeling_door && !mijn ? `<div class="banner blauw">In behandeling door ${esc(it.in_behandeling_door)}</div>` : ""}
     <div class="kaart velden">${v.join("")}</div>
     <div id="antwoord-paneel"></div>
@@ -284,7 +285,13 @@ async function tekenInstellingen() {
       <label>Gebruikersnaam</label><input id="i-gebr" value="${esc(c.smtp.gebruiker)}">
       <label>Wachtwoord ${c.smtp_ww_ingesteld ? '<span class="chip on">&#10003; opgeslagen</span>' : ""}</label><input id="i-ww" type="password" placeholder="${c.smtp_ww_ingesteld ? "•••••••• opgeslagen (alleen invullen om te wijzigen)" : ""}">
       <label>Afzender</label><input id="i-afz" value="${esc(c.smtp.afzender)}">
-      <div class="rij" style="margin-top:10px"><input id="i-test" placeholder="Testmail naar…" style="flex:1"><button class="knop" id="i-testknop">Test</button></div></div></div>
+      <div class="rij" style="margin-top:10px"><input id="i-test" placeholder="Testmail naar…" style="flex:1"><button class="knop" id="i-testknop">Test</button></div>
+      <h2 style="margin-top:18px">Mailbox scannen op afmeldingen</h2>
+      <p class="zacht" style="font-size:12.5px;margin:0">Het programma leest elke 2 minuten de inbox van dit mailaccount (alleen lezen; mails blijven staan en ongelezen). Een herkende afmelding komt versleuteld in de inbox en stuurt, als dat aan staat, de kale afmeldmail naar de behandelaar. Werkt ook met het venster dicht, zolang het programma ontgrendeld is.</p>
+      <div class="keuze"><label><input type="checkbox" id="i-scan" ${c.smtp.scan ? "checked" : ""}> Mailbox scannen op afmeldingen</label></div>
+      <div class="twee"><div><label>IMAP-server (leeg = zelfde als mailserver)</label><input id="i-imap" value="${esc(c.smtp.imap_server || "")}"></div>
+      <div><label>IMAP-poort</label><input id="i-imappoort" type="number" value="${esc(c.smtp.imap_poort || 993)}"></div></div>
+      <div class="rij" style="margin-top:10px"><button class="knop" id="i-scanknop">Nu scannen</button><span class="zacht" id="i-scaninfo" style="font-size:12px"></span></div></div></div>
     <div class="kaart"><h2>AI-concepten voor antwoorden</h2>
       <p class="zacht" style="font-size:12.5px;margin:0">Bij "Antwoorden per mail" kan de AI (Claude van Anthropic) een concept schrijven. Het programma haalt eerst naam, contactgegevens, adres en datums weg en maakt beroep, werkgever, ziekenhuis en leeftijd algemener. Alleen die geanonimiseerde vraag en de praktijkinformatie hieronder gaan naar de AI. De balie leest het concept altijd na.</p>
       <div class="keuze"><label><input type="checkbox" id="ai-aan" ${c.ai.aan ? "checked" : ""}> AI-concepten gebruiken</label></div>
@@ -300,7 +307,8 @@ async function tekenInstellingen() {
     <div class="rij"><button class="knop p" id="i-bewaar">Opslaan</button><button class="knop" id="i-lnk">Snelkoppeling op bureaublad</button><span class="zacht" style="font-size:12px">Gegevens van deze pc staan in ${esc(c.map)} · sleutel ${esc(c.kid)} · ${c.modus === "demo" ? "demo-modus" : esc(c.site_url)}</span></div></div>`;
   const verzamel = () => ({ behandelaars: $("i-beh").value, interval_sec: $("i-int").value, te_lang_uur: $("i-lang").value,
     ai: { aan: $("ai-aan").checked, sleutel: $("ai-sleutel").value, model: $("ai-model").value.trim(), info: $("ai-info").value },
-    smtp: { aan: $("i-aan").checked, server: $("i-srv").value.trim(), poort: parseInt($("i-poort").value) || 587, gebruiker: $("i-gebr").value.trim(), wachtwoord: $("i-ww").value, afzender: $("i-afz").value.trim() } });
+    smtp: { aan: $("i-aan").checked, server: $("i-srv").value.trim(), poort: parseInt($("i-poort").value) || 587, gebruiker: $("i-gebr").value.trim(), wachtwoord: $("i-ww").value, afzender: $("i-afz").value.trim(),
+      scan: $("i-scan").checked, imap_server: $("i-imap").value.trim(), imap_poort: parseInt($("i-imappoort").value) || 993 } });
   $("i-bewaar").onclick = async () => { const r = await api().bewaar_instellingen(verzamel()); if (r.fout) toast(r.fout); else { st.interval = Math.max(10, parseInt($("i-int").value) || 30); toast("Opgeslagen"); tekenInstellingen(); } };
   if ($("k-knop")) $("k-knop").onclick = async () => {
     $("k-fout").textContent = ""; $("k-knop").textContent = "Koppelen…";
@@ -311,6 +319,12 @@ async function tekenInstellingen() {
     st.items = []; st.gezien = null; st.pagina = "dagstart"; toast("Gekoppeld aan de website"); vernieuw(true);
   };
   $("i-lnk").onclick = async () => { const r = await api().snelkoppeling(); toast(r.fout || "Snelkoppeling staat op het bureaublad"); };
+  $("i-scanknop").onclick = async () => {
+    await api().bewaar_instellingen(verzamel()); $("i-scaninfo").textContent = "Bezig…";
+    const r = await api().scan_nu();
+    $("i-scaninfo").textContent = r.fout || `${r.bekeken} mails bekeken, ${r.nieuw} nieuwe afmelding(en) gevonden.`;
+    if (!r.fout && r.nieuw) vernieuw(false);
+  };
   $("i-testknop").onclick = async () => { await api().bewaar_instellingen(verzamel()); const r = await api().test_mail($("i-test").value.trim()); toast(r.fout || "Testmail verstuurd"); };
 }
 

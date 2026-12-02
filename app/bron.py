@@ -53,6 +53,19 @@ class WebsiteBron:
     def verwijder(self, id_):
         return self._vraag("DELETE", f"/items/{id_}")
 
+    def voeg_item_toe(self, kind, payload, bron, extern_id=None):
+        """Geeft True als het item is toegevoegd, False als het al bestond (409)."""
+        body = {"kind": kind, "payload": payload, "bron": bron}
+        if extern_id:
+            body["extern_id"] = extern_id
+        try:
+            self._vraag("POST", "/items", body)
+            return True
+        except ApiFout as e:
+            if "409" in str(e):
+                return False
+            raise
+
     def sleutels(self) -> list:
         return self._vraag("GET", "/keys").get("keys", [])
 
@@ -139,6 +152,19 @@ class DemoBron:
                 k["actief"] = actief
         self._schrijf(d)
         return {"ok": True}
+
+    def voeg_item_toe(self, kind, payload, bron, extern_id=None):
+        d = self._lees()
+        if extern_id and any(r.get("extern_id") == extern_id for r in d["items"]):
+            return False
+        t = nu()
+        tekst = {"email": "Ontvangen per e-mail (versleuteld)", "balie": "Ingevoerd aan de balie (versleuteld)"}.get(bron, "Ontvangen")
+        d["items"].append({"id": str(uuid.uuid4()), "created_at": t, "updated_at": t, "kind": kind, "payload": payload,
+                           "status": "nieuw", "toegewezen": None, "in_behandeling_door": None, "gemaild": False,
+                           "bron": bron, "extern_id": extern_id,
+                           "log": [{"t": t, "wie": "e-mail" if bron == "email" else bron, "tekst": tekst}], "notities": []})
+        self._schrijf(d)
+        return True
 
     def berichten(self):
         return sorted(self._lees().get("berichten", []), key=lambda b: b["created_at"], reverse=True)

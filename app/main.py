@@ -23,6 +23,7 @@ import ai
 import crypto_kern
 import filter as anoniem
 import logica
+import mailscan
 import opslag
 from bron import ApiFout, DemoBron, WebsiteBron
 
@@ -68,6 +69,7 @@ class Api:
             os.replace(opslag.CONFIG, opslag.CONFIG + ".oud")
             self.cfg = None
         self.cache = {}
+        self.scan_status = None
         self.sleutel = None
         self.kluis = None
         self.bron = None
@@ -185,13 +187,14 @@ class Api:
                 if g and r["kind"] == "afmelding" and not r.get("gemaild"):
                     self._afmeldmail(r, g)
                 uit.append({
-                    "id": r["id"], "created_at": r["created_at"], "kind": r["kind"],
+                    "id": r["id"], "created_at": r["created_at"], "kind": r["kind"], "bron": r.get("bron") or "website",
                     "status": r["status"], "toegewezen": r.get("toegewezen"),
                     "in_behandeling_door": r.get("in_behandeling_door"),
                     "gemaild": r.get("gemaild"), "log": r.get("log") or [], "notities": notities,
                     "g": g, "uren_open": round(logica.uren_open(r), 1),
                     "laat": bool(g and r["kind"] == "afmelding" and logica.binnen_24_uur(g, r["created_at"])),
-                    "wanneer": logica.mooie_datum(g) if g and r["kind"] == "afmelding" else "",
+                    "wanneer": (logica.mooie_datum(g) if logica.afspraak_moment(g) else "datum onbekend")
+                               if g and r["kind"] == "afmelding" else "",
                 })
             return {"items": uit, "te_lang_uur": self.cfg.get("te_lang_uur", 4),
                     "behandelaars": list(self.cfg.get("behandelaars", {}).keys())}
@@ -500,6 +503,50 @@ class Api:
         except Exception as e:
             return {"fout": f"Versturen mislukt: {e}"}
 
+    # ---------- mailbox scannen op afmeldingen ----------
+    def _gescand_pad(self):
+        return os.path.join(opslag.MAP, "gescand.json")
+
+    def scan_mailbox(self):
+        smtp = self.cfg.get("smtp", {}) if self.cfg else {}
+        if not self.bron or not smtp.get("scan") or not smtp.get("gebruiker"):
+            return {"overgeslagen": True}
+        try:
+            try:
+                with open(self._gescand_pad(), encoding="utf-8") as f:
+                    gescand = set(json.load(f))
+            except (OSError, ValueError):
+                gescand = set()
+            namen = list(self.cfg.get("behandelaars", {}).keys())
+            domein = (smtp.get("gebruiker") or "").split("@")[-1]
+            mails = mailscan.haal_mails(smtp, self.kluis.open(smtp.get("wachtwoord", "")), dagen=7, eigen_domein=domein)
+            nieuw = 0
+            spkis = None
+            for m in mails:
+                eid = mailscan.extern_id(m["message_id"], m["van_adres"], m["onderwerp"], str(m["ontvangen"]))
+                if eid in gescand:
+                    continue
+                if mailscan.is_afmelding(m["onderwerp"], m["tekst"], m["van_adres"]):
+                    if spkis is None:
+                        spkis = [k["spki"] for k in self.bron.sleutels() if k.get("actief")]
+                    g = mailscan.maak_afmelding(m, namen)
+                    if self.bron.voeg_item_toe("afmelding", crypto_kern.versleutel(g, spkis), "email", eid):
+                        nieuw += 1
+                gescand.add(eid)
+            with open(self._gescand_pad(), "w", encoding="utf-8") as f:
+                json.dump(sorted(gescand)[-5000:], f)
+            self.scan_status = {"t": time.time(), "fout": None, "nieuw": nieuw}
+            return {"nieuw": nieuw, "bekeken": len(mails)}
+        except Exception as e:
+            self.scan_status = {"t": time.time(), "fout": str(e), "nieuw": 0}
+            return {"fout": f"Mailbox scannen mislukt: {e}"}
+
+    def scan_nu(self):
+        r = self.scan_mailbox()
+        if r.get("overgeslagen"):
+            return {"fout": "Scannen staat uit of het mailaccount is niet ingesteld."}
+        return r
+
     # ---------- updates ----------
     def controleer_update(self):
         """Kijkt op GitHub of er een nieuwere versie is."""
@@ -567,7 +614,7 @@ PUBLIEK = {"toestand", "installeer", "ontgrendel", "vergrendel", "haal_op", "wer
            "zet_sleutel", "koppel_website", "demo_voorbeelden", "hartslag", "snelkoppeling",
            "namen", "berichten", "stuur_bericht", "bericht_bij", "verwijder_bericht",
            "controleer_update", "bijwerken",
-           "antwoord_voorbereiden", "ai_concept", "verstuur_antwoord"}
+           "antwoord_voorbereiden", "ai_concept", "verstuur_antwoord", "scan_nu"}
 SLOT = os.path.join(opslag.MAP, "draait.json")
 
 
@@ -751,10 +798,31 @@ def start():
         json.dump({"poort": poort, "token": srv.token, "url": url}, f)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     open_venster(url)
-    # Stoppen als het venster 5 minuten niets meer laat horen (het stuurt elke 15 s een hartslag).
+    # Achtergrond: zolang het programma ontgrendeld is, blijft het afmeldingen ophalen,
+    # afmeldmails sturen en de mailbox scannen, ook als het venster dicht is.
     srv.laatst = time.time() + 60
-    while time.time() - srv.laatst < 300:
+    volgende_ronde = time.time() + 30
+    volgende_scan = time.time() + 20
+    while True:
         time.sleep(5)
+        api = srv.api
+        nu_ = time.time()
+        if api.sleutel is None and nu_ - srv.laatst >= 300:
+            break   # vergrendeld en geen venster open: stoppen
+        if api.sleutel is None:
+            continue
+        try:
+            if nu_ >= volgende_scan:
+                volgende_scan = nu_ + 120
+                with srv.lock:
+                    api.scan_mailbox()
+            if nu_ >= volgende_ronde and nu_ - srv.laatst > 60:
+                # Geen venster open: zelf ophalen (het venster doet dit anders al)
+                volgende_ronde = nu_ + int(api.cfg.get("interval_sec", 30))
+                with srv.lock:
+                    api.haal_op()
+        except Exception:
+            traceback.print_exc()
     srv.shutdown()
     try:
         os.remove(SLOT)

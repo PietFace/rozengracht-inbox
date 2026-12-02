@@ -29,6 +29,8 @@ De map bevat geen geheimen. Sleutels en instellingen staan per pc in `%APPDATA%\
 - Versleutelde notities en een logboek per verzoek.
 - Afmeldmail: een kale mail (datum, tijd, reden, 24-uursmelding, géén naam) naar de behandelaar.
 - Antwoorden per mail vanaf het praktijkadres, met een AI-concept (Claude) op basis van een geanonimiseerde vraag; de balie leest altijd na.
+- Mailbox scannen: afmeldingen per e-mail aan het mailaccount worden herkend (datum, tijd, behandelaar, reden) en komen versleuteld in de inbox.
+- Werkt op de achtergrond door als het venster dicht is, zolang het programma ontgrendeld is (Windows vergrendelen met Windows-toets + L mag).
 - Berichten aan collega's (of iedereen) en herinneringen aan jezelf, versleuteld, eventueel gekoppeld aan een verzoek.
 - Sleutels beheren: sleutels van vertrokken collega's of verloren pc's uitzetten.
 

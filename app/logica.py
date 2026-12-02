@@ -42,10 +42,12 @@ def uren_open(rij: dict) -> float:
 
 def maak_afmeldmail(g: dict, ontvangen_iso: str) -> tuple[str, str]:
     """Bewust kaal: GEEN naam, telefoon of vrije toelichting."""
-    regels = [
-        f"Je afspraak van {mooie_datum(g)} is via de website afgemeld.",
-        f"Reden: {g.get('reden_categorie') or 'niet opgegeven'}",
-    ]
+    via = "per e-mail" if g.get("bron") == "email" else "via de website"
+    if afspraak_moment(g):
+        regels = [f"Je afspraak van {mooie_datum(g)} is {via} afgemeld."]
+    else:
+        regels = [f"Er is {via} een afmelding voor jou binnengekomen. De datum of tijd kon niet automatisch worden gelezen."]
+    regels.append(f"Reden: {g.get('reden_categorie') or 'niet opgegeven'}")
     if binnen_24_uur(g, ontvangen_iso):
         regels.append("Let op: afgemeld binnen 24 uur voor de afspraak.")
     regels += ["", "Naam en toelichting staan in Rozengracht Inbox."]
