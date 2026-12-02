@@ -1,21 +1,30 @@
 """Rozengracht Inbox - Windows-programma voor de balie.
 
 Haalt versleutelde verzoeken op van de website, ontsleutelt ze alleen op deze pc,
-en laat de balie ze afhandelen. Scherm = HTML (map ui), logica = Python.
+en laat de balie ze afhandelen.
+
+Gebruikt alleen de standaardbibliotheek van Python (ondertekend), zodat Smart App
+Control niets blokkeert. Het scherm (map ui) draait in een eigen Edge-venster dat
+alleen met dit programma op deze pc praat (127.0.0.1 met een geheim token).
 """
+import json
+import mimetypes
 import os
+import secrets
+import subprocess
 import sys
 import threading
+import time
 import traceback
-
-import webview
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import crypto_kern
 import logica
 import opslag
 from bron import ApiFout, DemoBron, WebsiteBron
 
-VERSIE = "1.0.1"
+VERSIE = "1.1.0"
 
 
 def bron_pad(*delen):
@@ -35,6 +44,11 @@ class Api:
 
     def __init__(self):
         self.cfg = opslag.laad()
+        if self.cfg and not str(self.cfg.get("privesleutel", "")).endswith(".json"):
+            # Oude versie (1.0.x) gebruikte een ander sleutelformaat: opnieuw instellen.
+            os.replace(opslag.CONFIG, opslag.CONFIG + ".oud")
+            self.cfg = None
+        self.cache = {}
         self.sleutel = None
         self.kluis = None
         self.bron = None
@@ -116,6 +130,7 @@ class Api:
 
     def vergrendel(self):
         self.sleutel = self.kluis = self.bron = None
+        self.cache = {}
         return {"ok": True}
 
     # ---------- verzoeken ----------
@@ -127,15 +142,11 @@ class Api:
                 rijen = self.bron.items()
             uit = []
             for r in rijen:
-                try:
-                    g = self.sleutel.ontsleutel(r["payload"])
-                except Exception:
-                    g = None
+                g = self._ontsleutel(r["payload"], lambda x: x)
                 notities = []
                 for n in r.get("notities") or []:
-                    try:
-                        tekst = self.sleutel.ontsleutel(n["envelop"]).get("tekst", "")
-                    except Exception:
+                    tekst = self._ontsleutel(n["envelop"], lambda x: x.get("tekst", ""))
+                    if tekst is None:
                         tekst = "(niet leesbaar met jouw sleutel)"
                     notities.append({"t": n["t"], "wie": n["wie"], "tekst": tekst})
                 if g and r["kind"] == "afmelding" and not r.get("gemaild"):
@@ -153,6 +164,16 @@ class Api:
                     "behandelaars": list(self.cfg.get("behandelaars", {}).keys())}
         except Exception as e:
             return fout(e)
+
+    def _ontsleutel(self, env, kies):
+        sleutel = env.get("ct", "")[:64] + env.get("iv", "")
+        if sleutel not in self.cache:
+            try:
+                self.cache[sleutel] = self.sleutel.ontsleutel(env)
+            except Exception:
+                self.cache[sleutel] = None
+        v = self.cache[sleutel]
+        return None if v is None else kies(v)
 
     def _afmeldmail(self, r, g):
         smtp = self.cfg.get("smtp", {})
@@ -301,11 +322,150 @@ class Api:
         return {"ok": True}
 
 
+PUBLIEK = {"toestand", "installeer", "ontgrendel", "vergrendel", "haal_op", "werk_bij", "notitie",
+           "verwijder", "bel", "piep", "instellingen", "bewaar_instellingen", "test_mail", "sleutels",
+           "zet_sleutel", "koppel_website", "demo_voorbeelden", "hartslag"}
+SLOT = os.path.join(opslag.MAP, "draait.json")
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, api):
+        super().__init__(("127.0.0.1", 0), Handler)
+        self.api = api
+        self.token = secrets.token_urlsafe(24)
+        self.laatst = time.time()
+        self.lock = threading.Lock()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _stuur(self, code, data: bytes, soort):
+        self.send_response(code)
+        self.send_header("Content-Type", soort)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        pad = self.path.split("?")[0].lstrip("/") or "index.html"
+        bestand = os.path.normpath(bron_pad("ui", pad))
+        if not bestand.startswith(os.path.normpath(bron_pad("ui"))) or not os.path.isfile(bestand):
+            return self._stuur(404, b"niet gevonden", "text/plain")
+        with open(bestand, "rb") as f:
+            data = f.read()
+        soort = mimetypes.guess_type(bestand)[0] or "application/octet-stream"
+        if bestand.endswith(".js"):
+            soort = "text/javascript"
+        self._stuur(200, data, soort + ("; charset=utf-8" if soort.startswith("text") else ""))
+
+    def do_POST(self):
+        srv = self.server
+        if self.headers.get("X-Token") != srv.token or not self.path.startswith("/rpc/"):
+            return self._stuur(403, b"{}", "application/json")
+        naam = self.path[5:]
+        if naam not in PUBLIEK:
+            return self._stuur(404, b"{}", "application/json")
+        srv.laatst = time.time()
+        try:
+            args = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"[]")
+            if naam == "hartslag":
+                uit = True
+            else:
+                with srv.lock:
+                    uit = getattr(srv.api, naam)(*args)
+        except Exception as e:
+            uit = fout(e)
+        self._stuur(200, json.dumps(uit).encode(), "application/json")
+
+
+def zoek_edge():
+    for basis in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"), os.environ.get("LOCALAPPDATA")):
+        if basis:
+            p = os.path.join(basis, "Microsoft", "Edge", "Application", "msedge.exe")
+            if os.path.exists(p):
+                return p
+    return None
+
+
+def open_venster(url):
+    edge = zoek_edge()
+    if edge:
+        subprocess.Popen([edge, f"--app={url}", "--user-data-dir=" + os.path.join(opslag.MAP, "edge"),
+                          "--window-size=1320,860", "--no-first-run", "--no-default-browser-check",
+                          "--disable-features=Translate,msEdgeSidebarV2"])
+    else:
+        webbrowser.open(url)
+
+
+def al_actief():
+    """Draait het programma al? Open dan alleen een nieuw venster."""
+    try:
+        with open(SLOT, encoding="utf-8") as f:
+            d = json.load(f)
+        import urllib.request
+        req = urllib.request.Request(f"http://127.0.0.1:{d['poort']}/rpc/hartslag", data=b"[]", method="POST",
+                                     headers={"X-Token": d["token"]})
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=2) as r:
+            if r.status == 200:
+                open_venster(d["url"])
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def maak_snelkoppeling():
+    """Eenmalig: snelkoppeling met icoon op het bureaublad (alleen Windows)."""
+    if os.name != "nt":
+        return
+    merk = os.path.join(opslag.MAP, "snelkoppeling-gemaakt")
+    if os.path.exists(merk):
+        return
+    exe = sys.executable
+    if exe.lower().endswith("python.exe") and os.path.exists(exe[:-10] + "pythonw.exe"):
+        exe = exe[:-10] + "pythonw.exe"
+    script = os.path.abspath(__file__)
+    map_ = os.path.dirname(os.path.dirname(script))
+    icoon = os.path.join(os.path.dirname(script), "icoon.ico")
+    q = lambda x: x.replace("'", "''")
+    ps = ("$d=[Environment]::GetFolderPath('Desktop');"
+          "$s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $d 'Rozengracht Inbox.lnk'));"
+          f"$s.TargetPath='{q(exe)}';$s.Arguments='\"{q(script)}\"';$s.WorkingDirectory='{q(map_)}';"
+          f"$s.IconLocation='{q(icoon)},0';$s.Description='Rozengracht Inbox';$s.Save()")
+    try:
+        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                       timeout=30, creationflags=0x08000000, check=True)
+        with open(merk, "w") as f:
+            f.write("ja")
+    except Exception:
+        pass
+
+
 def start():
-    api = Api()
-    webview.create_window("Rozengracht Inbox", bron_pad("ui", "index.html"), js_api=api,
-                          width=1320, height=840, min_size=(1100, 680), background_color="#F7F4EF")
-    webview.start(private_mode=False, storage_path=os.path.join(opslag.MAP, "webview"))
+    if al_actief():
+        return
+    threading.Thread(target=maak_snelkoppeling, daemon=True).start()
+    srv = Server(Api())
+    poort = srv.server_address[1]
+    url = f"http://127.0.0.1:{poort}/index.html?t={srv.token}"
+    with open(SLOT, "w", encoding="utf-8") as f:
+        json.dump({"poort": poort, "token": srv.token, "url": url}, f)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    open_venster(url)
+    # Stoppen als het venster 5 minuten niets meer laat horen (het stuurt elke 15 s een hartslag).
+    srv.laatst = time.time() + 60
+    while time.time() - srv.laatst < 300:
+        time.sleep(5)
+    srv.shutdown()
+    try:
+        os.remove(SLOT)
+    except OSError:
+        pass
 
 
 if __name__ == "__main__":

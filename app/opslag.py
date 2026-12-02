@@ -8,9 +8,9 @@ import base64
 import json
 import os
 
-from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+import hashlib
+
+from crypto_kern import AESGCM
 
 if os.name == "nt":
     MAP = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "RozengrachtInbox")
@@ -36,8 +36,7 @@ def bewaar(cfg: dict) -> None:
 
 
 def _kluissleutel(wachtwoord: str, zout: bytes) -> bytes:
-    kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=zout, iterations=390_000)
-    return kdf.derive(wachtwoord.encode())
+    return hashlib.pbkdf2_hmac("sha256", wachtwoord.encode("utf-8"), zout, 600_000, 32)
 
 
 class Kluis:

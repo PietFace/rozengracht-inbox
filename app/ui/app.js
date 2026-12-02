@@ -1,7 +1,16 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const api = () => window.pywebview.api;
+const TOKEN = new URLSearchParams(location.search).get("t") || "";
+const _api = new Proxy({}, { get: (_, naam) => async (...args) => {
+  try {
+    const r = await fetch("/rpc/" + naam, { method: "POST", headers: { "X-Token": TOKEN, "Content-Type": "application/json" }, body: JSON.stringify(args) });
+    if (!r.ok) return { fout: "Het programma reageert niet. Sluit dit venster en start Rozengracht Inbox opnieuw." };
+    return await r.json();
+  } catch (e) { return { fout: "Het programma is gestopt. Start Rozengracht Inbox opnieuw." }; }
+} });
+const api = () => _api;
+setInterval(() => api().hartslag(), 15000);
 
 const KIND = { terugbel: "Terugbellen", vraag: "Vraag", afmelding: "Afmelding" };
 const STATUS = { nieuw: "Nieuw", gebeld: "Gebeld", ingepland: "Ingepland", verwerkt: "Verwerkt in agenda", afgehandeld: "Afgehandeld" };
@@ -36,7 +45,7 @@ function samenvatting(it) {
 }
 
 /* ---------- start ---------- */
-window.addEventListener("pywebviewready", async () => {
+window.addEventListener("DOMContentLoaded", async () => {
   st.toestand = await api().toestand();
   $("st-versie").textContent = "versie " + st.toestand.versie;
   if (!st.toestand.ingesteld) toonSetup(); else toonSlot();

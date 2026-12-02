@@ -1,4 +1,4 @@
-name: Bouw Windows-programma
+name: Release maken
 
 on:
   push:
@@ -9,44 +9,24 @@ permissions:
   contents: write
 
 jobs:
-  windows:
-    runs-on: windows-latest
+  zip:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Afhankelijkheden
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt pyinstaller
-      - name: Bouw .exe
-        run: >
-          pyinstaller --noconfirm --clean --windowed --onefile
-          --name RozengrachtInbox
-          --icon app/icoon.ico
-          --add-data "app/ui;ui"
-          --paths app
-          app/main.py
-      - name: Controle
-        run: |
-          if (!(Test-Path dist/RozengrachtInbox.exe)) { throw "exe ontbreekt" }
-          Get-Item dist/RozengrachtInbox.exe | Select-Object Name, Length
-      - uses: actions/upload-artifact@v4
-        with:
-          name: RozengrachtInbox
-          path: dist/RozengrachtInbox.exe
       - name: Versie lezen
         id: versie
-        shell: bash
         run: echo "v=$(tr -d '[:space:]' < VERSIE)" >> "$GITHUB_OUTPUT"
-      - name: Release maken
-        if: github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
+      - name: Zip maken
+        run: |
+          mkdir -p uit/RozengrachtInbox
+          cp -r app installeer.cmd LEESMIJ.md VERSIE uit/RozengrachtInbox/
+          find uit -name '__pycache__' -prune -exec rm -rf {} +
+          cd uit && zip -qr ../RozengrachtInbox.zip RozengrachtInbox
+      - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.versie.outputs.v }}
           name: Rozengracht Inbox ${{ steps.versie.outputs.v }}
           target_commitish: ${{ github.sha }}
           make_latest: true
-          files: dist/RozengrachtInbox.exe
-          body: Download RozengrachtInbox.exe hieronder en start het. Uitleg staat in LEESMIJ.md.
+          files: RozengrachtInbox.zip
+          body: Download RozengrachtInbox.zip, pak hem uit naar Documenten en volg LEESMIJ.md.
