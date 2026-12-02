@@ -3,6 +3,17 @@
 Windows-programma voor de balie van Fysiotherapie Rozengracht. Het haalt de versleutelde
 formulieren van de website op en ontsleutelt ze alleen op deze pc.
 
+## Installeren op een pc (aanbevolen)
+
+Smart App Control van Windows 11 blokkeert een niet-ondertekende .exe. Daarom start het programma via Python (dat wél ondertekend is).
+
+1. Kopieer deze map naar de pc, bijvoorbeeld naar `Documenten\RozengrachtInbox`.
+2. Installeer de **Python install manager** van python.org (eenmalig).
+3. Dubbelklik `installeer.cmd`. Die zet Python 3.12 klaar, installeert de onderdelen en maakt een snelkoppeling op het bureaublad.
+4. Start "Rozengracht Inbox" en maak een eigen sleutel en wachtwoord voor die pc.
+
+De map zelf bevat geen geheimen: sleutels en instellingen staan per pc in `%APPDATA%\RozengrachtInbox`.
+
 ## .exe maken
 
 **Via GitHub (aanbevolen):** zet deze map in een privé-repository. De workflow in
