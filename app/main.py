@@ -24,7 +24,7 @@ import logica
 import opslag
 from bron import ApiFout, DemoBron, WebsiteBron
 
-VERSIE = "1.1.0"
+VERSIE = "1.1.1"
 
 
 def bron_pad(*delen):
@@ -316,6 +316,10 @@ class Api:
         except Exception as e:
             return fout(e)
 
+    def snelkoppeling(self):
+        pad = maak_snelkoppeling(forceer=True)
+        return {"ok": True, "pad": pad} if pad else {"fout": "Snelkoppeling maken lukte niet."}
+
     def demo_voorbeelden(self):
         if isinstance(self.bron, DemoBron):
             self.bron.voeg_voorbeelden_toe()
@@ -324,7 +328,7 @@ class Api:
 
 PUBLIEK = {"toestand", "installeer", "ontgrendel", "vergrendel", "haal_op", "werk_bij", "notitie",
            "verwijder", "bel", "piep", "instellingen", "bewaar_instellingen", "test_mail", "sleutels",
-           "zet_sleutel", "koppel_website", "demo_voorbeelden", "hartslag"}
+           "zet_sleutel", "koppel_website", "demo_voorbeelden", "hartslag", "snelkoppeling"}
 SLOT = os.path.join(opslag.MAP, "draait.json")
 
 
@@ -419,31 +423,61 @@ def al_actief():
     return False
 
 
-def maak_snelkoppeling():
-    """Eenmalig: snelkoppeling met icoon op het bureaublad (alleen Windows)."""
+def _lnk_bytes(doel: str, argumenten: str, werkmap: str, icoon: str, naam: str) -> bytes:
+    """Schrijft een Windows-snelkoppeling (.lnk, MS-SHLLINK) zonder PowerShell of COM.
+    PowerShell mag onder Smart App Control vaak geen COM-objecten maken."""
+    import struct
+    flags = 0x02 | 0x04 | 0x10 | 0x20 | 0x40 | 0x80  # LinkInfo, Name, WorkingDir, Arguments, IconLocation, Unicode
+    kop = struct.pack("<I16sIIQQQIiIHHII", 0x4C,
+                      bytes.fromhex("0114020000000000c000000000000046"),
+                      flags, 0x20, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0)
+    assert len(kop) == 76
+    basis = doel.encode("mbcs" if os.name == "nt" else "latin-1", "replace") + b"\0"
+    basis_u = doel.encode("utf-16-le") + b"\0\0"
+    volume = struct.pack("<IIII", 16, 3, 0, 16) + b"\0"   # vaste schijf, geen label
+    kop_li = 0x24
+    vol_off = kop_li
+    base_off = vol_off + len(volume)
+    suffix_off = base_off + len(basis)
+    base_u_off = suffix_off + 1
+    suffix_u_off = base_u_off + len(basis_u)
+    totaal = suffix_u_off + 2
+    linkinfo = struct.pack("<IIIIIIIII", totaal, kop_li, 1, vol_off, base_off, 0, suffix_off,
+                           base_u_off, suffix_u_off) + volume + basis + b"\0" + basis_u + b"\0\0"
+    def tekst(t):
+        return struct.pack("<H", len(t)) + t.encode("utf-16-le")
+    return kop + linkinfo + tekst(naam) + tekst(werkmap) + tekst(argumenten) + tekst(icoon) + b"\0\0\0\0"
+
+
+def bureaublad() -> str:
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as k:
+            return os.path.expandvars(winreg.QueryValueEx(k, "Desktop")[0])
+    except Exception:
+        return os.path.join(os.path.expanduser("~"), "Desktop")
+
+
+def maak_snelkoppeling(forceer=False):
+    """Snelkoppeling met icoon op het bureaublad (alleen Windows). Geeft het pad terug."""
     if os.name != "nt":
-        return
-    merk = os.path.join(opslag.MAP, "snelkoppeling-gemaakt")
-    if os.path.exists(merk):
-        return
+        return None
     exe = sys.executable
     if exe.lower().endswith("python.exe") and os.path.exists(exe[:-10] + "pythonw.exe"):
         exe = exe[:-10] + "pythonw.exe"
     script = os.path.abspath(__file__)
     map_ = os.path.dirname(os.path.dirname(script))
     icoon = os.path.join(os.path.dirname(script), "icoon.ico")
-    q = lambda x: x.replace("'", "''")
-    ps = ("$d=[Environment]::GetFolderPath('Desktop');"
-          "$s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $d 'Rozengracht Inbox.lnk'));"
-          f"$s.TargetPath='{q(exe)}';$s.Arguments='\"{q(script)}\"';$s.WorkingDirectory='{q(map_)}';"
-          f"$s.IconLocation='{q(icoon)},0';$s.Description='Rozengracht Inbox';$s.Save()")
+    pad = os.path.join(bureaublad(), "Rozengracht Inbox.lnk")
+    if os.path.exists(pad) and not forceer:
+        return pad
     try:
-        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
-                       timeout=30, creationflags=0x08000000, check=True)
-        with open(merk, "w") as f:
-            f.write("ja")
-    except Exception:
-        pass
+        with open(pad, "wb") as f:
+            f.write(_lnk_bytes(exe, f'"{script}"', map_, icoon, "Rozengracht Inbox"))
+        return pad
+    except OSError:
+        return None
 
 
 def start():
