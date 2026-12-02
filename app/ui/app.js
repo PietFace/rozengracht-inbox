@@ -282,13 +282,13 @@ async function tekenInstellingen() {
       <label>Mailserver (SMTP)</label><input id="i-srv" value="${esc(c.smtp.server)}" placeholder="mail.fysiotherapie-rozengracht.nl">
       <label>Poort</label><input id="i-poort" type="number" value="${esc(c.smtp.poort)}">
       <label>Gebruikersnaam</label><input id="i-gebr" value="${esc(c.smtp.gebruiker)}">
-      <label>Wachtwoord ${c.smtp_ww_ingesteld ? "(ingesteld, laat leeg om te houden)" : ""}</label><input id="i-ww" type="password">
+      <label>Wachtwoord ${c.smtp_ww_ingesteld ? '<span class="chip on">&#10003; opgeslagen</span>' : ""}</label><input id="i-ww" type="password" placeholder="${c.smtp_ww_ingesteld ? "•••••••• opgeslagen (alleen invullen om te wijzigen)" : ""}">
       <label>Afzender</label><input id="i-afz" value="${esc(c.smtp.afzender)}">
       <div class="rij" style="margin-top:10px"><input id="i-test" placeholder="Testmail naar…" style="flex:1"><button class="knop" id="i-testknop">Test</button></div></div></div>
     <div class="kaart"><h2>AI-concepten voor antwoorden</h2>
       <p class="zacht" style="font-size:12.5px;margin:0">Bij "Antwoorden per mail" kan de AI (Claude van Anthropic) een concept schrijven. Het programma haalt eerst naam, contactgegevens, adres en datums weg en maakt beroep, werkgever, ziekenhuis en leeftijd algemener. Alleen die geanonimiseerde vraag en de praktijkinformatie hieronder gaan naar de AI. De balie leest het concept altijd na.</p>
       <div class="keuze"><label><input type="checkbox" id="ai-aan" ${c.ai.aan ? "checked" : ""}> AI-concepten gebruiken</label></div>
-      <div class="twee"><div><label>API-sleutel ${c.ai.sleutel_ingesteld ? "(ingesteld, laat leeg om te houden)" : ""}</label><input id="ai-sleutel" type="password" placeholder="sk-ant-…"></div>
+      <div class="twee"><div><label>API-sleutel ${c.ai.sleutel_ingesteld ? '<span class="chip on">&#10003; opgeslagen</span>' : '<span class="chip oranje">nog niet ingesteld</span>'}</label><input id="ai-sleutel" type="password" placeholder="${c.ai.sleutel_ingesteld ? "•••••••• opgeslagen (alleen invullen om te wijzigen)" : "sk-ant-…"}"></div>
       <div><label>Model</label><input id="ai-model" value="${esc(c.ai.model)}"></div></div>
       <label>Praktijkinformatie voor de AI (tarieven, vergoedingen, openingstijden; geen patiëntgegevens)</label>
       <textarea id="ai-info" rows="7">${esc(c.ai.info)}</textarea></div>
@@ -301,7 +301,7 @@ async function tekenInstellingen() {
   const verzamel = () => ({ behandelaars: $("i-beh").value, interval_sec: $("i-int").value, te_lang_uur: $("i-lang").value,
     ai: { aan: $("ai-aan").checked, sleutel: $("ai-sleutel").value, model: $("ai-model").value.trim(), info: $("ai-info").value },
     smtp: { aan: $("i-aan").checked, server: $("i-srv").value.trim(), poort: parseInt($("i-poort").value) || 587, gebruiker: $("i-gebr").value.trim(), wachtwoord: $("i-ww").value, afzender: $("i-afz").value.trim() } });
-  $("i-bewaar").onclick = async () => { const r = await api().bewaar_instellingen(verzamel()); if (r.fout) toast(r.fout); else { st.interval = Math.max(10, parseInt($("i-int").value) || 30); toast("Opgeslagen"); } };
+  $("i-bewaar").onclick = async () => { const r = await api().bewaar_instellingen(verzamel()); if (r.fout) toast(r.fout); else { st.interval = Math.max(10, parseInt($("i-int").value) || 30); toast("Opgeslagen"); tekenInstellingen(); } };
   if ($("k-knop")) $("k-knop").onclick = async () => {
     $("k-fout").textContent = ""; $("k-knop").textContent = "Koppelen…";
     const r = await api().koppel_website($("k-url").value, $("k-token").value);
