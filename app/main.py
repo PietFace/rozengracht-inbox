@@ -15,7 +15,7 @@ import logica
 import opslag
 from bron import ApiFout, DemoBron, WebsiteBron
 
-VERSIE = "1.0.0"
+VERSIE = "1.0.1"
 
 
 def bron_pad(*delen):
@@ -269,6 +269,28 @@ class Api:
     def zet_sleutel(self, kid, actief):
         try:
             self.bron.zet_sleutel(kid, bool(actief))
+            return {"ok": True}
+        except Exception as e:
+            return fout(e)
+
+    def koppel_website(self, url, token):
+        """Zet een demo-installatie om naar de echte website. Sleutel en wachtwoord blijven gelijk."""
+        try:
+            url = (url or "").strip().rstrip("/")
+            token = (token or "").strip()
+            if not url.startswith("https://"):
+                return {"fout": "Het websiteadres moet met https:// beginnen."}
+            if not token:
+                return {"fout": "Vul het API-token in."}
+            bron = WebsiteBron(url, token)
+            bron.ping()
+            bron.registreer_sleutel(self.cfg["naam"], self.sleutel.spki_b64)
+            self.cfg.update({"modus": "website", "site_url": url, "token": self.kluis.dicht(token)})
+            opslag.bewaar(self.cfg)
+            self.bron = bron
+            demo = os.path.join(opslag.MAP, "demo_database.json")
+            if os.path.exists(demo):
+                os.remove(demo)
             return {"ok": True}
         except Exception as e:
             return fout(e)

@@ -261,10 +261,23 @@ async function tekenInstellingen() {
       <label>Wachtwoord ${c.smtp_ww_ingesteld ? "(ingesteld, laat leeg om te houden)" : ""}</label><input id="i-ww" type="password">
       <label>Afzender</label><input id="i-afz" value="${esc(c.smtp.afzender)}">
       <div class="rij" style="margin-top:10px"><input id="i-test" placeholder="Testmail naar…" style="flex:1"><button class="knop" id="i-testknop">Test</button></div></div></div>
+    ${c.modus === "demo" ? `<div class="kaart"><h2>Koppelen aan de website</h2>
+      <p class="zacht" style="font-size:12.5px;margin:0">Je oefent nu met demo-gegevens. Koppel dit programma aan de echte website; je naam, sleutel en wachtwoord blijven hetzelfde. De demo-verzoeken worden verwijderd.</p>
+      <div class="twee" style="margin-top:6px"><div><label>Websiteadres</label><input id="k-url" placeholder="https://www.fysiotherapie-rozengracht.nl"></div>
+      <div><label>API-token</label><input id="k-token" type="password"></div></div>
+      <div class="rij" style="margin-top:12px"><button class="knop p" id="k-knop">Koppelen</button><span id="k-fout" class="fout" style="margin:0"></span></div></div>` : ""}
     <div class="rij"><button class="knop p" id="i-bewaar">Opslaan</button><span class="zacht" style="font-size:12px">Gegevens van deze pc staan in ${esc(c.map)} · sleutel ${esc(c.kid)} · ${c.modus === "demo" ? "demo-modus" : esc(c.site_url)}</span></div></div>`;
   const verzamel = () => ({ behandelaars: $("i-beh").value, interval_sec: $("i-int").value, te_lang_uur: $("i-lang").value,
     smtp: { aan: $("i-aan").checked, server: $("i-srv").value.trim(), poort: parseInt($("i-poort").value) || 587, gebruiker: $("i-gebr").value.trim(), wachtwoord: $("i-ww").value, afzender: $("i-afz").value.trim() } });
   $("i-bewaar").onclick = async () => { const r = await api().bewaar_instellingen(verzamel()); if (r.fout) toast(r.fout); else { st.interval = Math.max(10, parseInt($("i-int").value) || 30); toast("Opgeslagen"); } };
+  if ($("k-knop")) $("k-knop").onclick = async () => {
+    $("k-fout").textContent = ""; $("k-knop").textContent = "Koppelen…";
+    const r = await api().koppel_website($("k-url").value, $("k-token").value);
+    $("k-knop").textContent = "Koppelen";
+    if (r.fout) { $("k-fout").textContent = r.fout; return; }
+    st.toestand = await api().toestand(); $("demo-label").classList.add("verborgen");
+    st.items = []; st.gezien = null; st.pagina = "dagstart"; toast("Gekoppeld aan de website"); vernieuw(true);
+  };
   $("i-testknop").onclick = async () => { await api().bewaar_instellingen(verzamel()); const r = await api().test_mail($("i-test").value.trim()); toast(r.fout || "Testmail verstuurd"); };
 }
 
