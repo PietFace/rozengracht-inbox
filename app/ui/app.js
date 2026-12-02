@@ -1,0 +1,283 @@
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const api = () => window.pywebview.api;
+
+const KIND = { terugbel: "Terugbellen", vraag: "Vraag", afmelding: "Afmelding" };
+const STATUS = { nieuw: "Nieuw", gebeld: "Gebeld", ingepland: "Ingepland", verwerkt: "Verwerkt in agenda", afgehandeld: "Afgehandeld" };
+const ONDERWERP = { nieuwe_klacht: "Nieuwe klacht", na_operatie: "Na een operatie", sportblessure: "Sportblessure", vergoeding: "Vraag over vergoeding", anders: "Anders" };
+const AV_KLEUR = ["background:#e2f3f6;color:#0A7C8F", "background:#fdf0db;color:#9a5f0c", "background:#F1ECE4;color:#6b5a3e", "background:#e6eef0;color:#0A4A58"];
+
+const st = { toestand: null, items: [], gezien: null, pagina: "dagstart", filter: "alles", sel: null, zoek: "", teLang: 4, behandelaars: [], timer: null, interval: 30 };
+
+/* ---------- hulpjes ---------- */
+function toast(t) { const el = $("toast"); el.textContent = t; el.classList.remove("verborgen"); clearTimeout(el._t); el._t = setTimeout(() => el.classList.add("verborgen"), 4000); }
+function initialen(n) { const d = String(n || "?").trim().split(/\s+/); return ((d[0] || "?")[0] + (d.length > 1 ? d[d.length - 1][0] : "")).toUpperCase(); }
+function kleur(n) { let h = 0; for (const c of String(n)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return AV_KLEUR[h % AV_KLEUR.length]; }
+function tijd(iso) {
+  const d = new Date(iso), nu = new Date();
+  const hm = d.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === nu.toDateString()) return hm;
+  const gist = new Date(nu); gist.setDate(nu.getDate() - 1);
+  if (d.toDateString() === gist.toDateString()) return "gisteren " + hm;
+  return d.toLocaleDateString("nl-NL", { day: "numeric", month: "short" }) + " " + hm;
+}
+function naam(it) { return it.g ? it.g.naam : "(niet leesbaar)"; }
+function isOpen(it) { return it.status !== "afgehandeld"; }
+function teLang(it) { return it.status === "nieuw" && it.uren_open >= st.teLang; }
+function samenvatting(it) {
+  const g = it.g; if (!g) return "Versleuteld voor een andere sleutel";
+  const delen = [];
+  if (it.in_behandeling_door) delen.push("In behandeling door " + it.in_behandeling_door);
+  if (it.kind === "afmelding") { delen.push(it.wanneer); if (g.behandelaar) delen.push(g.behandelaar); if (g.reden_categorie) delen.push(g.reden_categorie); if (it.laat) delen.push("binnen 24 uur"); }
+  else if (it.kind === "terugbel") { delen.push(ONDERWERP[g.onderwerp] || "Terugbelverzoek"); if (g.bereikbaar) delen.push(g.bereikbaar); }
+  else delen.push(g.bericht || "");
+  return delen.filter(Boolean).join(" · ");
+}
+
+/* ---------- start ---------- */
+window.addEventListener("pywebviewready", async () => {
+  st.toestand = await api().toestand();
+  $("st-versie").textContent = "versie " + st.toestand.versie;
+  if (!st.toestand.ingesteld) toonSetup(); else toonSlot();
+});
+
+function toon(id) { for (const s of ["scherm-setup", "scherm-slot", "scherm-app"]) $(s).classList.toggle("verborgen", s !== id); }
+
+function toonSetup() {
+  toon("scherm-setup");
+  document.querySelectorAll('input[name="modus"]').forEach((r) => r.onchange = () =>
+    $("website-velden").classList.toggle("verborgen", document.querySelector('input[name="modus"]:checked').value !== "website"));
+  ["s-naam", "s-ww", "s-ww2", "s-url", "s-token"].forEach((i) => $(i).oninput = () => $("s-fout").textContent = "");
+  $("s-knop").onclick = async () => {
+    const modus = document.querySelector('input[name="modus"]:checked').value;
+    if ($("s-ww").value !== $("s-ww2").value) { $("s-fout").textContent = "De wachtwoorden zijn niet gelijk."; return; }
+    $("s-knop").disabled = true; $("s-knop").textContent = "Sleutel maken…";
+    const r = await api().installeer({ modus, naam: $("s-naam").value, wachtwoord: $("s-ww").value, site_url: $("s-url").value, token: $("s-token").value });
+    $("s-knop").disabled = false; $("s-knop").textContent = "Sleutel maken en starten";
+    if (r.fout) { $("s-fout").textContent = r.fout; return; }
+    st.toestand = await api().toestand();
+    startApp();
+  };
+}
+
+function toonSlot() {
+  toon("scherm-slot");
+  $("slot-naam").textContent = st.toestand.naam || "";
+  $("o-ww").value = ""; $("o-ww").focus();
+  const go = async () => {
+    const r = await api().ontgrendel($("o-ww").value);
+    if (r.fout) { $("o-fout").textContent = r.fout; return; }
+    $("o-fout").textContent = ""; startApp();
+  };
+  $("o-knop").onclick = go;
+  $("o-ww").onkeydown = (e) => { $("o-fout").textContent = ""; if (e.key === "Enter") go(); };
+}
+
+async function startApp() {
+  toon("scherm-app");
+  $("kop-naam").textContent = st.toestand.naam;
+  $("demo-label").classList.toggle("verborgen", st.toestand.modus !== "demo");
+  $("knop-vergrendel").onclick = async () => { clearTimeout(st.timer); await api().vergrendel(); st.items = []; st.gezien = null; toonSlot(); };
+  const inst = await api().instellingen(); st.interval = inst.interval_sec || 30;
+  await vernieuw(true);
+}
+
+async function vernieuw(eerste) {
+  clearTimeout(st.timer);
+  const r = await api().haal_op();
+  if (r.fout) {
+    $("st-bol").classList.add("rood"); $("st-verb").textContent = r.fout.length > 40 ? "geen verbinding" : r.fout;
+    if (eerste) toast(r.fout);
+  } else {
+    $("st-bol").classList.remove("rood"); $("st-verb").textContent = st.toestand.modus === "demo" ? "demo-database" : "verbonden met website";
+    st.teLang = r.te_lang_uur; st.behandelaars = r.behandelaars;
+    const nieuweIds = r.items.filter((i) => i.status === "nieuw").map((i) => i.id);
+    if (st.gezien && !eerste) {
+      const nieuw = r.items.filter((i) => i.status === "nieuw" && !st.gezien.has(i.id));
+      if (nieuw.length) { api().piep(); toast(nieuw.length === 1 ? `Nieuw: ${KIND[nieuw[0].kind]} van ${naam(nieuw[0])}` : `${nieuw.length} nieuwe verzoeken`); }
+    }
+    st.gezien = new Set([...(st.gezien || []), ...nieuweIds]);
+    st.items = r.items;
+    $("st-tijd").textContent = new Date().toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
+    $("st-open").textContent = r.items.filter(isOpen).length;
+    teken();
+  }
+  st.timer = setTimeout(() => vernieuw(false), st.interval * 1000);
+}
+
+/* ---------- navigatie ---------- */
+function teken() { tekenNav(); if (st.pagina === "dagstart") tekenDagstart(); else if (st.pagina === "lijst") tekenLijst(); }
+
+function tekenNav() {
+  const tel = (f) => st.items.filter(f).length;
+  const nieuw = (k) => tel((i) => i.status === "nieuw" && (!k || i.kind === k));
+  const r = (pagina, filter, ic, label, n) => {
+    const act = st.pagina === pagina && (pagina !== "lijst" || st.filter === filter);
+    return `<div class="nav${act ? " act" : ""}" data-p="${pagina}" data-f="${filter || ""}"><span class="ic">${ic}</span>${label}${n ? `<span class="n">${n}</span>` : ""}</div>`;
+  };
+  $("nav").innerHTML =
+    r("dagstart", "", "&#9728;", "Dagstart") +
+    r("lijst", "alles", "&#9993;", "Alles", nieuw()) +
+    r("lijst", "terugbel", "&#9742;", "Terugbelverzoeken", nieuw("terugbel")) +
+    r("lijst", "vraag", "?", "Vragen", nieuw("vraag")) +
+    r("lijst", "afmelding", "&#10007;", "Afmeldingen", nieuw("afmelding")) +
+    '<div class="kop">Filters</div>' +
+    r("lijst", "mijn", "&#9733;", "Mijn items", tel((i) => isOpen(i) && i.in_behandeling_door === st.toestand.naam)) +
+    r("lijst", "afgehandeld", "&#10003;", "Afgehandeld") +
+    '<div class="voet"><div class="kop">Beheer</div>' +
+    r("instellingen", "", "&#9881;", "Instellingen") + r("sleutels", "", "&#128273;", "Sleutels") +
+    (st.toestand.modus === "demo" ? '<div class="nav" id="demo-meer"><span class="ic">+</span>Demo: nieuwe voorbeelden</div>' : "") + "</div>";
+  $("nav").querySelectorAll(".nav[data-p]").forEach((el) => el.onclick = () => {
+    st.pagina = el.dataset.p; if (el.dataset.f) st.filter = el.dataset.f; st.sel = null;
+    if (st.pagina === "instellingen") return tekenInstellingen();
+    if (st.pagina === "sleutels") return tekenSleutels();
+    teken();
+  });
+  const dm = $("demo-meer"); if (dm) dm.onclick = async () => { await api().demo_voorbeelden(); vernieuw(false); };
+}
+
+function zetKop(eyebrow, titel) { $("kop-eyebrow").textContent = eyebrow; $("kop-titel").textContent = titel; }
+
+/* ---------- dagstart ---------- */
+function tekenDagstart() {
+  const vandaag = new Date().toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" });
+  zetKop("Dagstart", vandaag.charAt(0).toUpperCase() + vandaag.slice(1));
+  const open = st.items.filter(isOpen), lang = st.items.filter(teLang);
+  const sinds = st.items.filter((i) => (Date.now() - new Date(i.created_at)) / 36e5 < 24);
+  const afm = open.filter((i) => i.kind === "afmelding" && i.status === "nieuw");
+  const uur = new Date().getHours(); const groet = uur < 12 ? "Goedemorgen" : uur < 18 ? "Goedemiddag" : "Goedenavond";
+  const regel = (i, rechts) => `<div class="regel" data-id="${i.id}"><span class="dot${teLang(i) ? " oranje" : ""}"></span><span style="flex:1"><b>${esc(naam(i))}</b> · ${esc(KIND[i.kind])}${i.kind === "afmelding" ? " · " + esc(i.wanneer) : ""}</span>${rechts}</div>`;
+  $("inhoud").innerHTML = `<div class="detail" style="gap:16px">
+    <div><div class="eyebrow">${esc(vandaag)}</div><h1 style="font-size:26px">${groet}, ${esc(st.toestand.naam)}</h1></div>
+    <div class="grid4">
+      <div class="kaart tegel"><b>${open.length}</b><span>open verzoeken</span></div>
+      <div class="kaart tegel"><b>${sinds.length}</b><span>binnen in de laatste 24 uur</span></div>
+      <div class="kaart tegel"><b style="color:#c47e12">${afm.length}</b><span>nieuwe afmeldingen</span></div>
+      <div class="kaart tegel"><b>${lang.length}</b><span>langer dan ${st.teLang} uur open</span></div>
+    </div>
+    <div class="twee">
+      <div class="kaart"><h2>&#9888; Te lang open</h2>${lang.length ? lang.map((i) => regel(i, `<span class="chip">${Math.round(i.uren_open)} uur</span>`)).join("") : '<div class="zacht">Niets blijft liggen. Goed bezig.</div>'}</div>
+      <div class="kaart"><h2>&#128336; Laatste 24 uur</h2>${sinds.length ? sinds.slice(0, 8).map((i) => regel(i, `<span style="font-size:12px;color:#8a8a8a">${tijd(i.created_at)}</span>`)).join("") : '<div class="zacht">Nog niets binnengekomen.</div>'}</div>
+    </div></div>`;
+  $("inhoud").querySelectorAll(".regel").forEach((el) => el.onclick = () => { st.pagina = "lijst"; st.filter = "alles"; st.sel = el.dataset.id; teken(); });
+}
+
+/* ---------- lijst + detail ---------- */
+function gefilterd() {
+  const z = st.zoek.toLowerCase();
+  return st.items.filter((i) => {
+    if (st.filter === "afgehandeld") { if (i.status !== "afgehandeld") return false; }
+    else if (!isOpen(i)) return false;
+    if (["terugbel", "vraag", "afmelding"].includes(st.filter) && i.kind !== st.filter) return false;
+    if (st.filter === "mijn" && i.in_behandeling_door !== st.toestand.naam) return false;
+    if (z && !(JSON.stringify(i.g || {}).toLowerCase().includes(z))) return false;
+    return true;
+  });
+}
+
+function tekenLijst() {
+  const titels = { alles: "Alle open verzoeken", terugbel: "Terugbelverzoeken", vraag: "Vragen", afmelding: "Afmeldingen", mijn: "Mijn items", afgehandeld: "Afgehandeld" };
+  zetKop("Balie-inbox", titels[st.filter]);
+  const lijst = gefilterd();
+  if (!document.querySelector(".lijst")) {
+    $("inhoud").innerHTML = `<div class="lijst"><div class="zoek"><input id="zoek" placeholder="Zoeken op naam of nummer…"><button class="knop p" id="ververs">&#8635; Vernieuwen</button></div><div class="items" id="items"></div></div><div class="detail" id="detail"></div>`;
+    $("zoek").oninput = (e) => { st.zoek = e.target.value; tekenLijst(); };
+    $("ververs").onclick = () => vernieuw(false);
+  }
+  $("zoek").value = st.zoek;
+  $("items").innerHTML = lijst.length ? lijst.map((i) => `
+    <div class="item${i.id === st.sel ? " sel" : ""}${i.status === "afgehandeld" ? " af" : ""}" data-id="${i.id}">
+      <div class="av" style="${kleur(naam(i))}">${esc(initialen(naam(i)))}</div>
+      <div style="flex:1;min-width:0"><div class="r1">${i.status === "nieuw" ? `<span class="dot${teLang(i) ? " oranje" : ""}"></span>` : ""}<span class="${i.status === "nieuw" ? "vet" : ""}">${esc(naam(i))}</span>
+      <span class="tag k-${i.status === "afgehandeld" ? "af" : i.kind}">${i.status === "afgehandeld" ? "Afgehandeld" : KIND[i.kind]}</span><span class="t">${tijd(i.created_at)}</span></div>
+      <div class="r2">${esc(samenvatting(i))}</div></div></div>`).join("") : '<div class="leeg">Niets te zien hier.</div>';
+  $("items").querySelectorAll(".item").forEach((el) => el.onclick = () => { st.sel = el.dataset.id; tekenLijst(); });
+  tekenDetail();
+}
+
+function tekenDetail() {
+  const it = st.items.find((i) => i.id === st.sel);
+  const d = $("detail");
+  if (!it) { d.innerHTML = '<div class="leeg"><div style="font-size:28px">&#9993;</div>Kies een verzoek uit de lijst.</div>'; return; }
+  const g = it.g;
+  if (!g) { d.innerHTML = `<div class="leeg">Dit verzoek is versleuteld voor sleutels die op het moment van insturen actief waren. Deze pc kan het niet lezen.<br><br><button class="knop gevaar" id="weg">Verwijderen</button></div>`; $("weg").onclick = () => verwijder(it); return; }
+  const v = [];
+  const veld = (l, w) => { if (w) v.push(`<span>${l}</span><span>${esc(w)}</span>`); };
+  if (it.kind === "afmelding") { veld("Afspraak", it.wanneer); veld("Behandelaar", g.behandelaar || "Weet ik niet"); veld("Reden", g.reden_categorie); }
+  if (it.kind === "terugbel") { veld("Onderwerp", ONDERWERP[g.onderwerp] || g.onderwerp); veld("Bereikbaar", g.bereikbaar); veld("Voorkeur", g.behandelaar); veld("Verwijzing", g.verwijzing === "ja" ? "Ja" : g.verwijzing === "nee" ? "Nee" : ""); }
+  veld("Telefoon", g.telefoon); veld("E-mail", g.email); veld("Bericht", g.bericht);
+  const mijn = it.in_behandeling_door === st.toestand.naam;
+  const opties = Object.entries(STATUS).map(([k, l]) => `<option value="${k}"${k === it.status ? " selected" : ""}>${l}</option>`).join("");
+  const beh = ['<option value="">Niemand</option>', ...st.behandelaars.map((b) => `<option${b === it.toegewezen ? " selected" : ""}>${esc(b)}</option>`)].join("");
+  d.innerHTML = `
+    <div class="dkop"><div class="av groot" style="${kleur(g.naam)}">${esc(initialen(g.naam))}</div>
+      <div><div class="eyebrow">${KIND[it.kind]}</div><h1>${esc(g.naam)}</h1><div class="zacht" style="font-size:13px">Ontvangen ${tijd(it.created_at)} via website</div></div>
+      <div class="acties"><button class="knop" id="pak">${mijn ? "&#10005; Loslaten" : "&#9733; Ik pak hem"}</button>${g.telefoon ? `<button class="knop p" id="bel">&#9742; Bel ${esc(g.telefoon)}</button>` : ""}</div></div>
+    ${it.laat ? '<div class="banner">&#9888; Afgemeld binnen 24 uur voor de afspraak</div>' : ""}
+    ${it.in_behandeling_door && !mijn ? `<div class="banner blauw">In behandeling door ${esc(it.in_behandeling_door)}</div>` : ""}
+    <div class="kaart velden">${v.join("")}</div>
+    <div class="rij"><label style="margin:0">Status</label><select id="status" style="width:auto">${opties}</select>
+      <label style="margin:0 0 0 10px">Toewijzen aan</label><select id="toewijs" style="width:auto">${beh}</select>
+      ${g.email ? `<button class="knop" id="mail">&#9993; Mailen</button>` : ""}
+      <button class="knop gevaar" id="weg" style="margin-left:auto">Verwijderen</button></div>
+    <div class="kaart"><h2>Notities <span class="chip on" style="font-size:10.5px">&#128274; versleuteld</span></h2>
+      ${it.notities.map((n) => `<div class="notitie"><div class="wie">${esc(n.wie)} · ${tijd(n.t)}</div>${esc(n.tekst)}</div>`).join("") || '<div class="zacht" style="font-size:13px">Nog geen notities.</div>'}
+      <div class="rij" style="margin-top:10px"><input id="nieuwe-notitie" placeholder="Bijv. voicemail ingesproken, belt morgen terug" style="flex:1"><button class="knop" id="notitie-knop">Toevoegen</button></div></div>
+    <div class="kaart log"><h2 style="margin-bottom:4px">Logboek</h2>${it.log.map((l) => `<div>${tijd(l.t)} · ${esc(l.tekst)}${l.wie && l.wie !== "website" ? " · " + esc(l.wie) : ""}</div>`).join("")}</div>`;
+  $("pak").onclick = () => bijwerken(it, { in_behandeling_door: mijn ? null : st.toestand.naam }, mijn ? "Losgelaten" : "Opgepakt");
+  if ($("bel")) $("bel").onclick = async () => { const r = await api().bel(g.telefoon); if (r.fout) toast(r.fout); else bijwerken(it, {}, `Gebeld naar ${g.telefoon}`); };
+  if ($("mail")) $("mail").onclick = () => { window.location.href = `mailto:${encodeURIComponent(g.email)}?subject=${encodeURIComponent("Uw bericht aan Fysiotherapie Rozengracht")}`; };
+  $("status").onchange = (e) => bijwerken(it, { status: e.target.value }, `Status: ${STATUS[e.target.value]}`);
+  $("toewijs").onchange = (e) => bijwerken(it, { toegewezen: e.target.value || null }, e.target.value ? `Toegewezen aan ${e.target.value}` : "Toewijzing verwijderd");
+  $("weg").onclick = () => verwijder(it);
+  const nt = async () => { const t = $("nieuwe-notitie").value; const r = await api().notitie(it.id, t); if (r.fout) toast(r.fout); else vernieuw(false); };
+  $("notitie-knop").onclick = nt; $("nieuwe-notitie").onkeydown = (e) => { if (e.key === "Enter") nt(); };
+}
+
+async function bijwerken(it, velden, logtekst) {
+  const r = await api().werk_bij(it.id, velden, logtekst);
+  if (r.fout) toast(r.fout); else vernieuw(false);
+}
+async function verwijder(it) {
+  if (!confirm("Dit verzoek definitief verwijderen? Dit kan niet ongedaan worden gemaakt.")) return;
+  const r = await api().verwijder(it.id); if (r.fout) toast(r.fout); else { st.sel = null; vernieuw(false); }
+}
+
+/* ---------- instellingen ---------- */
+async function tekenInstellingen() {
+  tekenNav(); zetKop("Beheer", "Instellingen");
+  const c = await api().instellingen();
+  $("inhoud").innerHTML = `<div class="detail"><div class="twee">
+    <div class="kaart"><h2>Behandelaars</h2><p class="zacht" style="font-size:12.5px;margin:0">Eén per regel: <b>Naam = e-mailadres</b>, met de naam precies zoals op de website. Zonder e-mailadres kun je wel toewijzen, maar gaat er geen afmeldmail.</p>
+      <textarea id="i-beh" rows="6" style="margin-top:8px">${esc(c.behandelaars)}</textarea>
+      <label>Elke hoeveel seconden ophalen</label><input id="i-int" type="number" min="10" value="${c.interval_sec}">
+      <label>Na hoeveel uur is iets "te lang open"</label><input id="i-lang" type="number" min="1" value="${c.te_lang_uur}"></div>
+    <div class="kaart"><h2>Afmeldmail versturen</h2>
+      <div class="keuze"><label><input type="checkbox" id="i-aan" ${c.smtp.aan ? "checked" : ""}> Bij een afmelding een kale mail naar de behandelaar sturen</label></div>
+      <label>Mailserver (SMTP)</label><input id="i-srv" value="${esc(c.smtp.server)}" placeholder="mail.fysiotherapie-rozengracht.nl">
+      <label>Poort</label><input id="i-poort" type="number" value="${esc(c.smtp.poort)}">
+      <label>Gebruikersnaam</label><input id="i-gebr" value="${esc(c.smtp.gebruiker)}">
+      <label>Wachtwoord ${c.smtp_ww_ingesteld ? "(ingesteld, laat leeg om te houden)" : ""}</label><input id="i-ww" type="password">
+      <label>Afzender</label><input id="i-afz" value="${esc(c.smtp.afzender)}">
+      <div class="rij" style="margin-top:10px"><input id="i-test" placeholder="Testmail naar…" style="flex:1"><button class="knop" id="i-testknop">Test</button></div></div></div>
+    <div class="rij"><button class="knop p" id="i-bewaar">Opslaan</button><span class="zacht" style="font-size:12px">Gegevens van deze pc staan in ${esc(c.map)} · sleutel ${esc(c.kid)} · ${c.modus === "demo" ? "demo-modus" : esc(c.site_url)}</span></div></div>`;
+  const verzamel = () => ({ behandelaars: $("i-beh").value, interval_sec: $("i-int").value, te_lang_uur: $("i-lang").value,
+    smtp: { aan: $("i-aan").checked, server: $("i-srv").value.trim(), poort: parseInt($("i-poort").value) || 587, gebruiker: $("i-gebr").value.trim(), wachtwoord: $("i-ww").value, afzender: $("i-afz").value.trim() } });
+  $("i-bewaar").onclick = async () => { const r = await api().bewaar_instellingen(verzamel()); if (r.fout) toast(r.fout); else { st.interval = Math.max(10, parseInt($("i-int").value) || 30); toast("Opgeslagen"); } };
+  $("i-testknop").onclick = async () => { await api().bewaar_instellingen(verzamel()); const r = await api().test_mail($("i-test").value.trim()); toast(r.fout || "Testmail verstuurd"); };
+}
+
+async function tekenSleutels() {
+  tekenNav(); zetKop("Beheer", "Sleutels");
+  const r = await api().sleutels();
+  if (r.fout) { $("inhoud").innerHTML = `<div class="leeg">${esc(r.fout)}</div>`; return; }
+  $("inhoud").innerHTML = `<div class="detail"><div class="kaart"><h2>Actieve sleutels</h2>
+    <p class="zacht" style="font-size:12.5px">Het formulier op de website versleutelt voor alle actieve sleutels. Gaat een collega weg of raakt een pc kwijt? Zet die sleutel uit; nieuwe verzoeken zijn dan niet meer leesbaar met die sleutel. Een nieuwe pc of collega installeert dit programma en maakt zelf een sleutel aan; die leest alleen verzoeken van daarna.</p>
+    <table class="sl"><tr><th>Naam</th><th>Sleutel</th><th>Sinds</th><th>Status</th><th></th></tr>
+    ${r.keys.map((k) => `<tr><td><b>${esc(k.naam)}</b>${k.kid === r.eigen ? ' <span class="chip on">deze pc</span>' : ""}</td><td style="font-family:monospace">${esc(k.kid)}</td><td>${k.created_at ? tijd(k.created_at) : ""}</td><td>${k.actief ? "Actief" : "Uit"}</td>
+      <td>${k.kid === r.eigen ? "" : `<button class="knop klein" data-kid="${esc(k.kid)}" data-a="${k.actief ? 0 : 1}">${k.actief ? "Uitzetten" : "Aanzetten"}</button>`}</td></tr>`).join("")}</table></div></div>`;
+  $("inhoud").querySelectorAll("button[data-kid]").forEach((b) => b.onclick = async () => {
+    const x = await api().zet_sleutel(b.dataset.kid, b.dataset.a === "1"); if (x.fout) toast(x.fout); tekenSleutels();
+  });
+}

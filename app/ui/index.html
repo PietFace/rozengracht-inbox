@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Rozengracht Inbox</title>
+<link rel="stylesheet" href="stijl.css">
+</head>
+<body>
+
+<!-- Eerste keer instellen -->
+<section id="scherm-setup" class="volscherm verborgen">
+  <div class="kaart midden" style="width:520px">
+    <img src="logo.png" class="logo-groot" alt="Rozengracht24">
+    <div class="eyebrow">Eerste keer instellen</div>
+    <h1>Rozengracht Inbox</h1>
+    <p class="zacht">Dit programma maakt een eigen sleutel voor deze pc. Alleen met die sleutel en jouw wachtwoord zijn de verzoeken van de website te lezen.</p>
+    <label>Wat wil je doen?</label>
+    <div class="keuze">
+      <label><input type="radio" name="modus" value="demo" checked> Eerst oefenen (demo, zonder website)</label>
+      <label><input type="radio" name="modus" value="website"> Koppelen aan de website</label>
+    </div>
+    <div id="website-velden" class="verborgen">
+      <label for="s-url">Websiteadres</label>
+      <input id="s-url" placeholder="https://www.fysiotherapie-rozengracht.nl">
+      <label for="s-token">API-token (van Frank)</label>
+      <input id="s-token" type="password">
+    </div>
+    <label for="s-naam">Naam van deze pc of medewerker</label>
+    <input id="s-naam" placeholder="Balie">
+    <label for="s-ww">Wachtwoord (minimaal 10 tekens)</label>
+    <input id="s-ww" type="password">
+    <label for="s-ww2">Wachtwoord herhalen</label>
+    <input id="s-ww2" type="password">
+    <div id="s-fout" class="fout"></div>
+    <button id="s-knop" class="knop p breed">Sleutel maken en starten</button>
+    <p class="klein">Vergeet je het wachtwoord, dan zijn de verzoeken op deze pc niet meer te lezen. Bewaar het goed.</p>
+  </div>
+</section>
+
+<!-- Ontgrendelen -->
+<section id="scherm-slot" class="volscherm verborgen">
+  <div class="kaart midden" style="width:420px">
+    <img src="logo.png" class="logo-groot" alt="Rozengracht24">
+    <div class="eyebrow" id="slot-naam">Balie</div>
+    <h1>Ontgrendelen</h1>
+    <label for="o-ww">Wachtwoord</label>
+    <input id="o-ww" type="password" autofocus>
+    <div id="o-fout" class="fout"></div>
+    <button id="o-knop" class="knop p breed">Ontgrendelen</button>
+  </div>
+</section>
+
+<!-- Hoofdscherm -->
+<section id="scherm-app" class="app verborgen">
+  <header class="kopbalk">
+    <img src="logo.png" alt="Rozengracht24">
+    <div class="scheiding"></div>
+    <div><div class="eyebrow" id="kop-eyebrow">Balie-inbox</div><div class="kop-titel" id="kop-titel">Vandaag</div></div>
+    <div class="kop-rechts">
+      <span id="demo-label" class="chip oranje verborgen">Demo</span>
+      <span>Ingelogd als <b id="kop-naam">Balie</b></span>
+      <button class="knop" id="knop-vergrendel">&#128274; Vergrendelen</button>
+    </div>
+  </header>
+  <div class="body">
+    <nav class="zij" id="nav"></nav>
+    <main id="inhoud" class="inhoud"></main>
+  </div>
+  <footer class="status">
+    <div><b id="st-open">0</b> open</div>
+    <div><b id="st-bol">&#9679;</b> <span id="st-verb">verbinden&hellip;</span></div>
+    <div><b id="st-tijd">--:--</b> laatst opgehaald</div>
+    <div><b>&#128274;</b> end-to-end versleuteld</div>
+    <div style="border:0"><span id="st-versie"></span></div>
+  </footer>
+</section>
+
+<div id="toast" class="toast verborgen"></div>
+<script src="app.js"></script>
+</body>
+</html>
