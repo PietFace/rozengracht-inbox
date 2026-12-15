@@ -338,6 +338,8 @@ async function tekenSleutels() {
     ${r.keys.map((k) => `<tr><td><b>${esc(k.naam)}</b>${k.kid === r.eigen ? ' <span class="chip on">deze pc</span>' : ""}</td><td style="font-family:monospace">${esc(k.kid)}</td><td>${k.created_at ? tijd(k.created_at) : ""}</td><td>${k.actief ? "Actief" : "Uit"}</td>
       <td>${k.kid === r.eigen ? "" : `<button class="knop klein" data-kid="${esc(k.kid)}" data-a="${k.actief ? 0 : 1}">${k.actief ? "Uitzetten" : "Aanzetten"}</button>`}</td></tr>`).join("")}</table></div></div>`;
   $("inhoud").querySelectorAll("button[data-kid]").forEach((b) => b.onclick = async () => {
+    const uitzetten = b.dataset.a === "0";
+    if (uitzetten && !confirm("Deze sleutel uitzetten? Er komen dan geen nieuwe verzoeken of berichten meer binnen voor deze pc of collega. Wat al binnen is, blijft leesbaar voor wie de privésleutel heeft. Een uitgezette sleutel kun je weer aanzetten.")) return;
     const x = await api().zet_sleutel(b.dataset.kid, b.dataset.a === "1"); if (x.fout) toast(x.fout); tekenSleutels();
   });
 }
