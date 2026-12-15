@@ -10,6 +10,9 @@ permissions:
 
 jobs:
   zip:
+    # Vereist goedkeuring: zet in GitHub bij Settings → Environments → release
+    # een 'required reviewer'. Zonder die instelling draait de job direct.
+    environment: release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

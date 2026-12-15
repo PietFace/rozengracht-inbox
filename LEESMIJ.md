@@ -33,6 +33,12 @@ De map bevat geen geheimen. Sleutels en instellingen staan per pc in `%APPDATA%\
 - Werkt op de achtergrond door als het venster dicht is, zolang het programma ontgrendeld is (Windows vergrendelen met Windows-toets + L mag).
 - Berichten aan collega's (of iedereen) en herinneringen aan jezelf, versleuteld, eventueel gekoppeld aan een verzoek.
 - Sleutels beheren: sleutels van vertrokken collega's of verloren pc's uitzetten.
+- Wachtlijst: aanmeldingen per behandelaar, met urgentie en klachtgebied. Na 4 weken automatisch verwijderd. Staat nu alleen op deze pc, nog niet gedeeld via de website.
+- Automatisch vergrendelen na 2 uur zonder activiteit in het venster.
+- Bij een nieuwe actieve sleutel op de website verschijnt een waarschuwing, tot de balie die als herkend markeert.
+- Updates worden alleen geïnstalleerd als de SHA-256 van de download klopt met `RozengrachtInbox.zip.sha256` uit de release.
+
+API-token: alleen vervangen bij een gebeurtenis, zoals een kwijtgeraakte pc of een vertrokken collega. Niet periodiek.
 
 ## Techniek
 
