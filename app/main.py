@@ -48,6 +48,14 @@ def _versie_tuple(v):
         return (0,)
 
 
+def _naam_bezet(bron, naam, eigen_kid=None):
+    """Waar een andere actieve sleutel al deze naam heeft (hoofdletters en leestekens genegeerd)."""
+    norm = "".join(c for c in naam.lower() if c.isalnum())
+    return any(k.get("actief") and k.get("kid") != eigen_kid
+               and "".join(c for c in k["naam"].lower() if c.isalnum()) == norm
+               for k in bron.sleutels())
+
+
 def bron_pad(*delen):
     basis = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
     return os.path.join(basis, *delen)
@@ -114,8 +122,7 @@ class Api:
 
             # Namen moeten uniek zijn: anders komen berichten bij twee sleutels terecht
             # en overschrijft een nieuwe sleutel de privésleutel van een ander.
-            bestaand = {"".join(c for c in k["naam"].lower() if c.isalnum()) for k in bron.sleutels() if k.get("actief")}
-            if veilige_naam in bestaand or os.path.exists(os.path.join(opslag.SLEUTELMAP, f"prive_{veilige_naam}.json")):
+            if _naam_bezet(bron, naam) or os.path.exists(os.path.join(opslag.SLEUTELMAP, f"prive_{veilige_naam}.json")):
                 return {"fout": f"De naam '{naam}' is al in gebruik. Kies een andere naam."}
 
             prive, _ = crypto_kern.maak_sleutelpaar(veilige_naam, ww, opslag.SLEUTELMAP)
@@ -357,6 +364,8 @@ class Api:
                 return {"fout": "Vul het API-token in."}
             bron = WebsiteBron(url, token)
             bron.ping()
+            if _naam_bezet(bron, self.cfg["naam"], self.cfg.get("kid")):
+                return {"fout": f"De naam '{self.cfg['naam']}' is op de website al in gebruik door een andere sleutel."}
             bron.registreer_sleutel(self.cfg["naam"], self.sleutel.spki_b64)
             self.cfg.update({"modus": "website", "site_url": url, "token": self.kluis.dicht(token)})
             opslag.bewaar(self.cfg)
@@ -570,7 +579,8 @@ class Api:
                             if a.get("name") == "RozengrachtInbox.zip"), None)
             # Alleen downloads van een GitHub-release via https.
             if zip_url and not zip_url.startswith(f"https://github.com/{UPDATE_REPO}/releases/download/"):
-                zip_url = None
+                return {"huidig": VERSIE, "beschikbaar": False,
+                        "fout": "De download-link van de nieuwste release klopt niet; er is niets bijgewerkt."}
             self._update = {"versie": nieuw, "url": zip_url}
             return {"huidig": VERSIE, "nieuw": nieuw,
                     "beschikbaar": bool(zip_url) and _versie_tuple(nieuw) > _versie_tuple(VERSIE)}
