@@ -183,7 +183,12 @@ async function tekenWachtlijst() {
   if (st.pagina !== "wachtlijst") return;
   if (r.fout) { $("inhoud").innerHTML = `<div class="leeg">${esc(r.fout)}</div>`; return; }
   const rang = { hoog: 0, normaal: 1, laag: 2 };
-  const lijst = [...r.items].sort((a, b) => (rang[a.urgentie] - rang[b.urgentie]) || a.created_at.localeCompare(b.created_at));
+  const volgorde = (a, b) => (rang[a.urgentie] - rang[b.urgentie]) || a.created_at.localeCompare(b.created_at);
+  // Per behandelaar (in de volgorde van de instellingen); zonder voorkeur onderaan.
+  const groepen = [...r.behandelaars, ""].map((n) => ({ naam: n, items: r.items.filter((i) => (i.behandelaar || "") === n).sort(volgorde) }))
+    .concat(r.items.filter((i) => i.behandelaar && !r.behandelaars.includes(i.behandelaar)).length
+      ? [{ naam: "(onbekende behandelaar)", items: r.items.filter((i) => i.behandelaar && !r.behandelaars.includes(i.behandelaar)).sort(volgorde) }] : [])
+    .filter((g) => g.items.length);
   const opties = (lijst2, kies, leeg) => (leeg ? [`<option value="">${leeg}</option>`] : []).concat(lijst2.map((x) => `<option value="${esc(x)}"${x === kies ? " selected" : ""}>${esc(x)}</option>`)).join("");
   const formulier = wachtForm ? `<div class="kaart"><h2>Nieuwe aanmelding</h2>
     <div class="twee"><div><label>Naam</label><input id="wf-naam"></div><div><label>Telefoon</label><input id="wf-tel"></div></div>
@@ -191,15 +196,17 @@ async function tekenWachtlijst() {
     <div class="twee"><div><label>Urgentie</label><select id="wf-urg">${opties(r.urgenties, "normaal", "")}</select></div><div><label>Behandelaar</label><select id="wf-beh">${opties(r.behandelaars, "", "Geen voorkeur")}</select></div></div>
     <label>Notitie (kort)</label><input id="wf-not">
     <div class="rij"><button class="knop p" id="wf-ok">Opslaan</button><button class="knop" id="wf-weg">Annuleren</button></div></div>` : "";
-  const rijen = lijst.map((i) => `<tr style="${i.urgentie === "hoog" ? "background:#fdf0db" : ""}">
+  const rij = (i) => `<tr style="${i.urgentie === "hoog" ? "background:#fdf0db" : ""}">
     <td><b>${esc(i.naam)}</b><div class="zacht" style="font-size:12px">${esc(i.telefoon)} · ${esc(i.email)}</div></td>
-    <td>${esc(i.klachtgebied)}</td><td>${esc(i.urgentie)}</td><td>${esc(i.behandelaar || "–")}</td>
+    <td>${esc(i.klachtgebied)}</td><td>${esc(i.urgentie)}</td>
     <td>${tijd(i.created_at)}</td><td>${esc(i.notitie || "")}</td>
-    <td><button class="knop klein gevaar" data-verw="${esc(i.id)}">Verwijderen</button></td></tr>`).join("");
+    <td><button class="knop klein gevaar" data-verw="${esc(i.id)}">Verwijderen</button></td></tr>`;
+  const rijen = groepen.map((g) => `<tr><td colspan="6" style="background:#f4f1ea;font-weight:600">${esc(g.naam || "Geen voorkeur")} <span class="zacht" style="font-weight:400">(${g.items.length})</span></td></tr>`
+    + g.items.map(rij).join("")).join("");
   $("inhoud").innerHTML = `<div class="kaart"><div class="rij"><button class="knop p" id="wacht-nieuw">+ Nieuwe aanmelding</button>
     <span class="zacht" style="font-size:12.5px">Gegevens worden na ${r.bewaar_dagen / 7} weken automatisch verwijderd.</span></div></div>${formulier}
-    <table class="sl"><tr><th>Naam</th><th>Klachtgebied</th><th>Urgentie</th><th>Behandelaar</th><th>Sinds</th><th>Notitie</th><th></th></tr>
-    ${rijen || '<tr><td colspan="7">Niemand op de wachtlijst.</td></tr>'}</table>`;
+    <table class="sl"><tr><th>Naam</th><th>Klachtgebied</th><th>Urgentie</th><th>Sinds</th><th>Notitie</th><th></th></tr>
+    ${rijen || '<tr><td colspan="6">Niemand op de wachtlijst.</td></tr>'}</table>`;
   $("wacht-nieuw").onclick = () => { wachtForm = true; tekenWachtlijst(); };
   if (wachtForm) {
     $("wf-weg").onclick = () => { wachtForm = false; tekenWachtlijst(); };
