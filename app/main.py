@@ -10,6 +10,7 @@ alleen met dit programma op deze pc praat (127.0.0.1 met een geheim token).
 import json
 import mimetypes
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -563,8 +564,13 @@ class Api:
             return {"huidig": VERSIE, "nieuw": nieuw,
                     "beschikbaar": bool(zip_url) and _versie_tuple(nieuw) > _versie_tuple(VERSIE)}
         except Exception as e:
+            if not re.fullmatch(r"\d+\.\d+\.\d+", nieuw):
+                return {"huidig": VERSIE, "beschikbaar": False, "fout": "De nieuwste release heeft een ongeldig versienummer."}
             return {"huidig": VERSIE, "beschikbaar": False, "fout": f"Kon niet controleren op updates: {e}"}
 
+            # Alleen downloads van een GitHub-release via https.
+            if zip_url and not zip_url.startswith(f"https://github.com/{UPDATE_REPO}/releases/download/"):
+                zip_url = None
     def bijwerken(self):
         """Downloadt de nieuwe versie, vervangt de programmabestanden en herstart."""
         import io
