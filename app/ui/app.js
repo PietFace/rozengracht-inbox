@@ -249,7 +249,7 @@ function tekenDetail() {
       <div class="rij" style="margin-top:10px"><input id="nieuwe-notitie" placeholder="Bijv. voicemail ingesproken, belt morgen terug" style="flex:1"><button class="knop" id="notitie-knop">Toevoegen</button></div></div>
     <div class="kaart log"><h2 style="margin-bottom:4px">Logboek</h2>${it.log.map((l) => `<div>${tijd(l.t)} · ${esc(l.tekst)}${l.wie && l.wie !== "website" ? " · " + esc(l.wie) : ""}</div>`).join("")}</div>`;
   $("pak").onclick = () => bijwerken(it, { in_behandeling_door: mijn ? null : st.toestand.naam }, mijn ? "Losgelaten" : "Opgepakt");
-  if ($("bel")) $("bel").onclick = async () => { const r = await api().bel(g.telefoon); if (r.fout) toast(r.fout); else bijwerken(it, {}, `Gebeld naar ${g.telefoon}`); };
+  if ($("bel")) $("bel").onclick = async () => { const r = await api().bel(g.telefoon); if (r.fout) toast(r.fout); else bijwerken(it, {}, "Gebeld"); };
   if ($("antwoord-knop")) $("antwoord-knop").onclick = () => openAntwoord(it);
   if (st.antwoord && st.antwoord.id === it.id) tekenAntwoord(it);
   $("naar-collega").onclick = () => { st.pagina = "berichten"; st.berSel = null; st.nieuwBericht = { aan: "", item_id: it.id, tekst: `Over ${g.naam} (${KIND[it.kind].toLowerCase()}): ` }; teken(); };
