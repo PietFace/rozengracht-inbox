@@ -29,12 +29,17 @@ Om opnieuw te beginnen: sluit het programma, verwijder `%APPDATA%\RozengrachtInb
 | 12 | Bericht openen en markeren als gelezen | Verdwijnt uit "ongelezen". Toont "Gelezen door: Balie". |
 | 13 | Start het programma (controle gebeurt vanzelf) | Geen update-balk bovenaan, want er is nog geen nieuwere release dan de huidige versie. |
 | 14 | Venster sluiten, daarna een nieuw bericht laten komen | Het programma blijft draaien op de achtergrond. Na het opnieuw openen van het venster staat het bericht er. |
+| 16 | Wachtlijst → "+ Nieuwe aanmelding" met leeg veld of ongeldig e-mailadres | Melding per fout, niets opgeslagen. |
+| 17 | Aanmelding invullen (klachtgebied, urgentie, behandelaar) en opslaan | Staat in de lijst. "Hoog" staat bovenaan met gele achtergrond. |
+| 18 | Aanmelding verwijderen | Na bevestiging weg uit de lijst. |
+| 19 | Wachtlijst-aanmelding in de balie-inbox | Verschijnt niet bij "Alles", "Terugbelverzoeken" of "Vragen". |
 | 15 | Automatisch vergrendelen | Zie hieronder; niet in een gewone test te doen. |
 
 ## Niet in deze test
 
 - Afmeldmail en mailbox-scan: vereisen een echte mailserver en gaan buiten deze test.
-- Website-koppeling en wachtlijst: WordPress-API is nog niet klaar.
+- Website-koppeling: WordPress-API is nog niet klaar. De wachtlijst werkt nu alleen op deze pc.
+- Bewerken van wachtlijst-aanmeldingen, meldingen en gedeelde wachtlijst: nog niet gebouwd.
 - Echte update-installatie: vereist een release op `main`. Dat doen we pas na de test.
 
 ## Automatisch vergrendelen (2 uur)

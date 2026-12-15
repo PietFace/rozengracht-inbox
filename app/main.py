@@ -19,6 +19,7 @@ import threading
 import time
 import traceback
 import webbrowser
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import ai
@@ -195,6 +196,8 @@ class Api:
             uit = []
             self._laatste = {}
             for r in rijen:
+                if r["kind"] == "wachtlijst":
+                    continue   # hoort op de wachtlijst-pagina, niet in de inbox
                 g = self._ontsleutel(r["payload"], lambda x: x)
                 self._laatste[r["id"]] = (r, g)
                 notities = []
@@ -410,6 +413,66 @@ class Api:
     def snelkoppeling(self):
         pad = maak_snelkoppeling(forceer=True)
         return {"ok": True, "pad": pad} if pad else {"fout": "Snelkoppeling maken lukte niet."}
+
+    # ---------- wachtlijst ----------
+    WACHT_GEBIEDEN = ["knie", "heup", "rug", "schouder", "nek", "enkel", "overig"]
+    WACHT_URGENTIE = ["laag", "normaal", "hoog"]
+    WACHT_BEWAAR_DAGEN = 28   # 4 weken
+
+    def _ruim_wachtlijst_op(self):
+        grens = datetime.now(timezone.utc) - timedelta(days=self.WACHT_BEWAAR_DAGEN)
+        for r in self.bron.items():
+            if r["kind"] == "wachtlijst" and datetime.fromisoformat(r["created_at"]) < grens:
+                self.bron.verwijder(r["id"])
+
+    def wachtlijst(self):
+        if not self.bron:
+            return {"fout": "Vergrendeld"}
+        try:
+            self._ruim_wachtlijst_op()
+            with self.lock:
+                rijen = [r for r in self.bron.items() if r["kind"] == "wachtlijst"]
+            uit = []
+            for r in rijen:
+                g = self._ontsleutel(r["payload"], lambda x: x)
+                if g:
+                    uit.append({**g, "id": r["id"], "created_at": r["created_at"]})
+            return {"items": uit, "behandelaars": list(self.cfg.get("behandelaars", {}).keys()),
+                    "gebieden": self.WACHT_GEBIEDEN, "urgenties": self.WACHT_URGENTIE,
+                    "bewaar_dagen": self.WACHT_BEWAAR_DAGEN}
+        except Exception as e:
+            return fout(e)
+
+    def wachtlijst_toevoegen(self, d):
+        try:
+            g = {k: (d.get(k) or "").strip() for k in ("naam", "telefoon", "email", "klachtgebied", "urgentie", "behandelaar", "notitie")}
+            if len(g["naam"]) < 2:
+                return {"fout": "Vul de naam in."}
+            if len(g["telefoon"]) < 6:
+                return {"fout": "Vul een telefoonnummer in."}
+            if "@" not in g["email"]:
+                return {"fout": "Vul een geldig e-mailadres in."}
+            if g["klachtgebied"] not in self.WACHT_GEBIEDEN:
+                return {"fout": "Kies een klachtgebied uit de lijst."}
+            if g["urgentie"] not in self.WACHT_URGENTIE:
+                return {"fout": "Kies een urgentie."}
+            if len(g["notitie"]) > 300:
+                return {"fout": "De notitie is te lang (max. 300 tekens)."}
+            spkis = [k["spki"] for k in self.bron.sleutels() if k.get("actief")]
+            env = crypto_kern.versleutel(g, spkis)
+            with self.lock:
+                self.bron.voeg_item_toe("wachtlijst", env, "balie")
+            return {"ok": True}
+        except Exception as e:
+            return fout(e)
+
+    def wachtlijst_verwijder(self, id_):
+        try:
+            with self.lock:
+                self.bron.verwijder(id_)
+            return {"ok": True}
+        except Exception as e:
+            return fout(e)
 
     # ---------- berichten en herinneringen ----------
     # Berichten worden opgeslagen met sleutel-ID's (van/aan), niet met namen. Namen worden
@@ -699,6 +762,7 @@ PUBLIEK = {"toestand", "installeer", "ontgrendel", "vergrendel", "haal_op", "wer
            "zet_sleutel", "nieuwe_sleutels", "sleutels_herkend", "koppel_website", "demo_voorbeelden", "hartslag", "snelkoppeling",
            "namen", "berichten", "stuur_bericht", "bericht_bij", "verwijder_bericht",
            "controleer_update", "bijwerken",
+           "wachtlijst", "wachtlijst_toevoegen", "wachtlijst_verwijder",
            "antwoord_voorbereiden", "ai_concept", "verstuur_antwoord", "scan_nu"}
 SLOT = os.path.join(opslag.MAP, "draait.json")
 

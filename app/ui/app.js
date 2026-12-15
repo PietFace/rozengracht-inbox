@@ -141,7 +141,7 @@ function bezig() {
   const a = document.activeElement;
   return a && $("inhoud").contains(a) && ["INPUT", "TEXTAREA", "SELECT"].includes(a.tagName) && a.id !== "zoek";
 }
-function teken(automatisch) { tekenNav(); if (automatisch && bezig()) return; if (st.pagina === "dagstart") tekenDagstart(); else if (st.pagina === "lijst") tekenLijst(); else if (st.pagina === "berichten") tekenBerichten(); }
+function teken(automatisch) { tekenNav(); if (automatisch && bezig()) return; if (st.pagina === "dagstart") tekenDagstart(); else if (st.pagina === "lijst") tekenLijst(); else if (st.pagina === "berichten") tekenBerichten(); else if (st.pagina === "wachtlijst") tekenWachtlijst(); }
 
 function tekenNav() {
   const tel = (f) => st.items.filter(f).length;
@@ -158,6 +158,7 @@ function tekenNav() {
     r("lijst", "afmelding", "&#10007;", "Afmeldingen", nieuw("afmelding")) +
     '<div class="kop">Team</div>' +
     r("berichten", "", "&#128172;", "Berichten", aantalBerichten()) +
+    r("wachtlijst", "", "&#9776;", "Wachtlijst") +
     '<div class="kop">Filters</div>' +
     r("lijst", "mijn", "&#9733;", "Mijn items", tel((i) => isOpen(i) && i.in_behandeling_door === st.toestand.naam)) +
     r("lijst", "afgehandeld", "&#10003;", "Afgehandeld") +
@@ -171,6 +172,48 @@ function tekenNav() {
     teken();
   });
   const dm = $("demo-meer"); if (dm) dm.onclick = async () => { await api().demo_voorbeelden(); vernieuw(false); };
+}
+
+/* ---------- wachtlijst ---------- */
+let wachtForm = false;
+async function tekenWachtlijst() {
+  zetKop("Team", "Wachtlijst");
+  const r = await api().wachtlijst();
+  if (st.pagina !== "wachtlijst") return;
+  if (r.fout) { $("inhoud").innerHTML = `<div class="leeg">${esc(r.fout)}</div>`; return; }
+  const rang = { hoog: 0, normaal: 1, laag: 2 };
+  const lijst = [...r.items].sort((a, b) => (rang[a.urgentie] - rang[b.urgentie]) || a.created_at.localeCompare(b.created_at));
+  const opties = (lijst2, kies, leeg) => (leeg ? [`<option value="">${leeg}</option>`] : []).concat(lijst2.map((x) => `<option value="${esc(x)}"${x === kies ? " selected" : ""}>${esc(x)}</option>`)).join("");
+  const formulier = wachtForm ? `<div class="kaart"><h2>Nieuwe aanmelding</h2>
+    <div class="twee"><div><label>Naam</label><input id="wf-naam"></div><div><label>Telefoon</label><input id="wf-tel"></div></div>
+    <div class="twee"><div><label>E-mail</label><input id="wf-mail"></div><div><label>Klachtgebied</label><select id="wf-geb">${opties(r.gebieden, "", "Kies…")}</select></div></div>
+    <div class="twee"><div><label>Urgentie</label><select id="wf-urg">${opties(r.urgenties, "normaal", "")}</select></div><div><label>Behandelaar</label><select id="wf-beh">${opties(r.behandelaars, "", "Geen voorkeur")}</select></div></div>
+    <label>Notitie (kort)</label><input id="wf-not">
+    <div class="rij"><button class="knop p" id="wf-ok">Opslaan</button><button class="knop" id="wf-weg">Annuleren</button></div></div>` : "";
+  const rijen = lijst.map((i) => `<tr style="${i.urgentie === "hoog" ? "background:#fdf0db" : ""}">
+    <td><b>${esc(i.naam)}</b><div class="zacht" style="font-size:12px">${esc(i.telefoon)} · ${esc(i.email)}</div></td>
+    <td>${esc(i.klachtgebied)}</td><td>${esc(i.urgentie)}</td><td>${esc(i.behandelaar || "–")}</td>
+    <td>${tijd(i.created_at)}</td><td>${esc(i.notitie || "")}</td>
+    <td><button class="knop klein gevaar" data-verw="${esc(i.id)}">Verwijderen</button></td></tr>`).join("");
+  $("inhoud").innerHTML = `<div class="kaart"><div class="rij"><button class="knop p" id="wacht-nieuw">+ Nieuwe aanmelding</button>
+    <span class="zacht" style="font-size:12.5px">Gegevens worden na ${r.bewaar_dagen / 7} weken automatisch verwijderd.</span></div></div>${formulier}
+    <table class="sl"><tr><th>Naam</th><th>Klachtgebied</th><th>Urgentie</th><th>Behandelaar</th><th>Sinds</th><th>Notitie</th><th></th></tr>
+    ${rijen || '<tr><td colspan="7">Niemand op de wachtlijst.</td></tr>'}</table>`;
+  $("wacht-nieuw").onclick = () => { wachtForm = true; tekenWachtlijst(); };
+  if (wachtForm) {
+    $("wf-weg").onclick = () => { wachtForm = false; tekenWachtlijst(); };
+    $("wf-ok").onclick = async () => {
+      const x = await api().wachtlijst_toevoegen({ naam: $("wf-naam").value, telefoon: $("wf-tel").value, email: $("wf-mail").value,
+        klachtgebied: $("wf-geb").value, urgentie: $("wf-urg").value, behandelaar: $("wf-beh").value, notitie: $("wf-not").value });
+      if (x.fout) { toast(x.fout); return; }
+      wachtForm = false; tekenWachtlijst();
+    };
+  }
+  $("inhoud").querySelectorAll("button[data-verw]").forEach((b) => b.onclick = async () => {
+    if (!confirm("Deze aanmelding van de wachtlijst verwijderen?")) return;
+    const x = await api().wachtlijst_verwijder(b.dataset.verw); if (x.fout) toast(x.fout);
+    tekenWachtlijst();
+  });
 }
 
 function zetKop(eyebrow, titel) { $("kop-eyebrow").textContent = eyebrow; $("kop-titel").textContent = titel; }
