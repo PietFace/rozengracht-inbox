@@ -87,7 +87,12 @@ async function startApp() {
   toon("scherm-app");
   $("kop-naam").textContent = st.toestand.naam;
   $("demo-label").classList.toggle("verborgen", st.toestand.modus !== "demo");
-  $("knop-vergrendel").onclick = async () => { clearTimeout(st.timer); await api().vergrendel(); st.items = []; st.gezien = null; toonSlot(); };
+  const vergrendelNu = async () => { clearTimeout(st.timer); await api().vergrendel(); st.items = []; st.gezien = null; toonSlot(); };
+  $("knop-vergrendel").onclick = vergrendelNu;
+  // Automatisch vergrendelen na 2 uur zonder activiteit in het venster.
+  let laatsteActiviteit = Date.now();
+  ["pointerdown", "keydown", "wheel"].forEach((e) => document.addEventListener(e, () => { laatsteActiviteit = Date.now(); }, { passive: true }));
+  setInterval(() => { if (Date.now() - laatsteActiviteit > 2 * 3600 * 1000) { laatsteActiviteit = Date.now(); vergrendelNu(); } }, 30 * 1000);
   const inst = await api().instellingen(); st.interval = inst.interval_sec || 30;
   await vernieuw(true);
   toonWaarschuwing();
