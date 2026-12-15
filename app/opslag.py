@@ -45,6 +45,13 @@ class Kluis:
     def __init__(self, wachtwoord: str, zout_b64: str):
         self._k = AESGCM(_kluissleutel(wachtwoord, base64.b64decode(zout_b64)))
 
+    @classmethod
+    def met_sleutel(cls, sleutel: bytes) -> "Kluis":
+        """Kluis met een gedeelde 32-byte sleutel (de pc-sleutel), niet met een wachtwoord."""
+        k = cls.__new__(cls)
+        k._k = AESGCM(sleutel)
+        return k
+
     @staticmethod
     def nieuw_zout() -> str:
         return base64.b64encode(os.urandom(16)).decode()

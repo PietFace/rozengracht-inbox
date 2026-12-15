@@ -355,6 +355,27 @@ def maak_sleutelpaar(naam: str, wachtwoord: str, map_: str) -> tuple[str, str]:
     return prive_pad, b64e(spki)
 
 
+def wijzig_sleutel_wachtwoord(pad: str, oud: str, nieuw: str) -> None:
+    """Zet de privésleutel om naar een nieuw wachtwoord. Het sleutelpaar zelf blijft gelijk."""
+    with open(pad, encoding="utf-8") as f:
+        data = json.load(f)
+    if data.get("formaat") != "rozengracht-inbox-sleutel-1":
+        raise ValueError("Onbekend sleutelformaat.")
+    ks = _wachtwoordsleutel(oud, b64d(data["zout"]), int(data["rondes"]))
+    try:
+        geheim = AESGCM(ks).decrypt(b64d(data["iv"]), b64d(data["ct"]), None)
+    except Exception:
+        raise ValueError("Onjuist wachtwoord")
+    zout = secrets.token_bytes(16)
+    iv = secrets.token_bytes(12)
+    ct = AESGCM(_wachtwoordsleutel(nieuw, zout, PBKDF2_RONDES)).encrypt(iv, geheim, None)
+    data.update({"rondes": PBKDF2_RONDES, "zout": b64e(zout), "iv": b64e(iv), "ct": b64e(ct)})
+    tmp = pad + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+    os.replace(tmp, pad)
+
+
 class Sleutel:
     """Geladen privésleutel."""
 
@@ -366,7 +387,7 @@ class Sleutel:
         ks = _wachtwoordsleutel(wachtwoord, b64d(data["zout"]), int(data["rondes"]))
         try:
             g = json.loads(AESGCM(ks).decrypt(b64d(data["iv"]), b64d(data["ct"]), None))
-        except ValueError:
+        except Exception:
             raise ValueError("Onjuist wachtwoord")
         self._n, self._e = int(g["n"], 16), int(g["e"])
         self._p, self._q = int(g["p"], 16), int(g["q"], 16)
