@@ -90,8 +90,21 @@ async function startApp() {
   $("knop-vergrendel").onclick = async () => { clearTimeout(st.timer); await api().vergrendel(); st.items = []; st.gezien = null; toonSlot(); };
   const inst = await api().instellingen(); st.interval = inst.interval_sec || 30;
   await vernieuw(true);
+  toonWaarschuwing();
+  setInterval(toonWaarschuwing, 5 * 60 * 1000);
   controleerUpdate();
   setInterval(controleerUpdate, 6 * 3600 * 1000);
+}
+
+// Waarschuwt voor actieve sleutels die deze pc nog niet als herkend heeft.
+async function toonWaarschuwing() {
+  const el = $("waarschuwing");
+  const r = await api().nieuwe_sleutels();
+  if (!r.nieuw || !r.nieuw.length) { el.classList.add("verborgen"); el.innerHTML = ""; return; }
+  const lijst = r.nieuw.map((k) => `<b>${esc(k.naam)}</b>${k.sinds ? " (" + tijd(k.sinds) + ")" : ""}`).join(", ");
+  el.innerHTML = `Let op: nieuwe sleutel${r.nieuw.length > 1 ? "s" : ""} voor de website: ${lijst}. Ken je dit niet? Zet de sleutel uit via Instellingen → Sleutels. <button class="knop klein" id="herkend">Herkend</button>`;
+  el.classList.remove("verborgen");
+  $("herkend").onclick = async () => { await api().sleutels_herkend(); toonWaarschuwing(); };
 }
 
 async function vernieuw(eerste) {

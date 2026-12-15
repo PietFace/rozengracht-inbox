@@ -136,6 +136,10 @@ class Api:
                 "naam": naam, "modus": modus, "site_url": url, "zout": zout,
                 "token": kluis.dicht(token) if token else "",
                 "privesleutel": prive, "kid": sleutel.kid,
+                # Demo: de sleutels die we zelf net aanmaakten zijn herkend. Bij de website
+                # moet je de sleutels die al op de site staan eerst zelf nakijken.
+                "bekende_sleutels": sorted({k["kid"] for k in bron.sleutels() if k.get("actief")} | {sleutel.kid})
+                if modus == "demo" else [sleutel.kid],
                 "interval_sec": 30, "te_lang_uur": 4,
                 "behandelaars": {"Peter Baard": "", "Annette Veltman-Osinga": "", "Anne Marie Oswald": "",
                                  "Frank Pietersma": "f.pietersma@fysiotherapie-rozengracht.nl",
@@ -338,6 +342,31 @@ class Api:
             return {"ok": True}
         except Exception as e:
             return {"fout": f"Mail mislukt: {e}"}
+
+    def nieuwe_sleutels(self):
+        """Actieve sleutels op de server die deze pc nog niet als herkend heeft opgeslagen.
+        Een sleutel die iemand met het API-token toevoegt, verschijnt hier."""
+        if not self.bron or not self.cfg:
+            return {"nieuw": []}
+        try:
+            with self.lock:
+                alle = self.bron.sleutels()
+            bekend = set(self.cfg.get("bekende_sleutels") or [])
+            nieuw = [{"naam": k["naam"], "sinds": k.get("created_at", "")} for k in alle
+                     if k.get("actief") and k["kid"] not in bekend and k["kid"] != self.cfg.get("kid")]
+            return {"nieuw": nieuw}
+        except Exception as e:
+            return {"nieuw": [], "fout": str(e)}
+
+    def sleutels_herkend(self):
+        try:
+            with self.lock:
+                alle = self.bron.sleutels()
+            self.cfg["bekende_sleutels"] = sorted({k["kid"] for k in alle if k.get("actief")} | {self.cfg.get("kid")})
+            opslag.bewaar(self.cfg)
+            return {"ok": True}
+        except Exception as e:
+            return fout(e)
 
     def sleutels(self):
         try:
@@ -633,7 +662,7 @@ class Api:
 
 PUBLIEK = {"toestand", "installeer", "ontgrendel", "vergrendel", "haal_op", "werk_bij", "notitie",
            "verwijder", "bel", "piep", "instellingen", "bewaar_instellingen", "test_mail", "sleutels",
-           "zet_sleutel", "koppel_website", "demo_voorbeelden", "hartslag", "snelkoppeling",
+           "zet_sleutel", "nieuwe_sleutels", "sleutels_herkend", "koppel_website", "demo_voorbeelden", "hartslag", "snelkoppeling",
            "namen", "berichten", "stuur_bericht", "bericht_bij", "verwijder_bericht",
            "controleer_update", "bijwerken",
            "antwoord_voorbereiden", "ai_concept", "verstuur_antwoord", "scan_nu"}
