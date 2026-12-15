@@ -131,7 +131,7 @@ class Api:
             bron.registreer_sleutel(naam, sleutel.spki_b64)
             if modus == "demo":
                 bron.voeg_voorbeelden_toe()
-                self._demo_collega(bron, naam, sleutel.spki_b64)
+                self._demo_collega(bron, sleutel.kid, sleutel.spki_b64)
 
             self.cfg = {
                 "naam": naam, "modus": modus, "site_url": url, "zout": zout,
@@ -155,15 +155,15 @@ class Api:
             return fout(e)
 
     @staticmethod
-    def _demo_collega(bron, naam, eigen_spki):
+    def _demo_collega(bron, eigen_kid, eigen_spki):
         """Demo: een nep-collega met een sleutel en een eerste bericht, om berichten te kunnen proberen."""
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
             _, spki = crypto_kern.maak_sleutelpaar("demo", secrets.token_hex(8), tmp)
-        bron.registreer_sleutel("Collega (demo)", spki)
+        collega_kid = bron.registreer_sleutel("Collega (demo)", spki)
         env = crypto_kern.versleutel({"tekst": "Welkom! Dit is een voorbeeldbericht van een collega. "
                                                "Klik op Antwoorden om iets terug te sturen."}, [eigen_spki, spki])
-        bron.stuur_bericht({"van": "Collega (demo)", "aan": naam, "envelop": env})
+        bron.stuur_bericht({"van": collega_kid, "aan": eigen_kid, "envelop": env})
 
     def ontgrendel(self, ww):
         try:
@@ -412,11 +412,26 @@ class Api:
         return {"ok": True, "pad": pad} if pad else {"fout": "Snelkoppeling maken lukte niet."}
 
     # ---------- berichten en herinneringen ----------
-    def _sleutels_van(self, naam):
-        keys = [k for k in self.bron.sleutels() if k.get("actief")]
+    # Berichten worden opgeslagen met sleutel-ID's (van/aan), niet met namen. Namen worden
+    # alleen voor het scherm getoond. Zo blijft een bericht goed als iemand van naam wisselt.
+    def _naam_per_kid(self):
+        return {k["kid"]: k["naam"] for k in self.bron.sleutels()}
+
+    def _kid_van(self, naam):
         if naam == "*":
+            return "*"
+        if naam == self.cfg["naam"]:
+            return self.cfg["kid"]
+        for k in self.bron.sleutels():
+            if k.get("actief") and k["naam"] == naam:
+                return k["kid"]
+        return None
+
+    def _spkis_van(self, kid):
+        keys = [k for k in self.bron.sleutels() if k.get("actief")]
+        if kid == "*":
             return [k["spki"] for k in keys]
-        return [k["spki"] for k in keys if k["naam"] == naam]
+        return [k["spki"] for k in keys if k["kid"] == kid]
 
     def namen(self):
         try:
@@ -429,7 +444,9 @@ class Api:
         if not self.bron:
             return {"fout": "Vergrendeld"}
         try:
-            ik = self.cfg["naam"]
+            ik = self.cfg["kid"]
+            namen = self._naam_per_kid()
+            naam_van = lambda kid: namen.get(kid, "(onbekend)")
             uit = []
             for b in self.bron.berichten():
                 tekst = self._ontsleutel(b["envelop"], lambda x: x.get("tekst", ""))
@@ -438,11 +455,12 @@ class Api:
                 if not (voor_mij or van_mij):
                     continue
                 uit.append({
-                    "id": b["id"], "created_at": b["created_at"], "van": b["van"], "aan": b["aan"],
+                    "id": b["id"], "created_at": b["created_at"],
+                    "van": naam_van(b["van"]), "aan": "*" if b["aan"] == "*" else naam_van(b["aan"]),
                     "tekst": tekst if tekst is not None else "(niet leesbaar met deze sleutel)",
                     "item_id": b.get("item_id"), "herinner_op": b.get("herinner_op"),
                     "klaar": b.get("klaar", False), "gelezen": ik in (b.get("gelezen_door") or []),
-                    "gelezen_door": b.get("gelezen_door") or [],
+                    "gelezen_door": [naam_van(x) for x in (b.get("gelezen_door") or [])],
                     "voor_mij": voor_mij, "van_mij": van_mij,
                     "herinnering": bool(b.get("herinner_op")) and b["aan"] == ik and van_mij,
                 })
@@ -457,12 +475,16 @@ class Api:
                 return {"fout": "Het bericht is leeg."}
             if len(tekst) > 4000:
                 return {"fout": "Het bericht is te lang (max. 4000 tekens)."}
-            ik = self.cfg["naam"]
-            spkis = list(dict.fromkeys(self._sleutels_van(aan) + self._sleutels_van(ik)))
-            if aan not in ("*", ik) and len(spkis) == len(self._sleutels_van(ik)):
+            ik = self.cfg["kid"]
+            aan_kid = self._kid_van(aan)
+            if aan_kid is None:
                 return {"fout": f"{aan} heeft geen actieve sleutel."}
+            ontvangers = self._spkis_van(aan_kid)
+            if aan_kid not in ("*", ik) and not ontvangers:
+                return {"fout": f"{aan} heeft geen actieve sleutel."}
+            spkis = list(dict.fromkeys(ontvangers + self._spkis_van(ik)))
             env = crypto_kern.versleutel({"tekst": tekst}, spkis)
-            self.bron.stuur_bericht({"van": ik, "aan": aan, "envelop": env,
+            self.bron.stuur_bericht({"van": ik, "aan": aan_kid, "envelop": env,
                                      "item_id": item_id or None, "herinner_op": herinner_op or None})
             return {"ok": True}
         except Exception as e:
@@ -472,7 +494,7 @@ class Api:
         try:
             v = {}
             if velden.get("gelezen"):
-                v["gelezen_add"] = self.cfg["naam"]
+                v["gelezen_add"] = self.cfg["kid"]
             if "klaar" in velden:
                 v["klaar"] = bool(velden["klaar"])
             self.bron.werk_bericht_bij(id_, v)
