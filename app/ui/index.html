@@ -26,7 +26,9 @@
       <label for="s-token">API-token (van Frank)</label>
       <input id="s-token" type="password">
     </div>
-    <label for="s-naam">Naam van deze pc of medewerker</label>
+    <label for="s-gebr">Gebruikersnaam (letters en cijfers, bijv. fp)</label>
+    <input id="s-gebr" placeholder="fp" autocomplete="username">
+    <label for="s-naam">Naam (zoals collega's je zien)</label>
     <input id="s-naam" placeholder="Balie">
     <label for="s-ww">Wachtwoord (minimaal 10 tekens)</label>
     <input id="s-ww" type="password">
@@ -44,6 +46,8 @@
     <img src="logo.png" class="logo-groot" alt="Rozengracht24">
     <div class="eyebrow" id="slot-naam">Balie</div>
     <h1>Ontgrendelen</h1>
+    <label for="o-gebr">Gebruikersnaam</label>
+    <input id="o-gebr" autocomplete="username">
     <label for="o-ww">Wachtwoord</label>
     <input id="o-ww" type="password" autofocus>
     <div id="o-fout" class="fout"></div>

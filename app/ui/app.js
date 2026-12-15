@@ -57,12 +57,12 @@ function toonSetup() {
   toon("scherm-setup");
   document.querySelectorAll('input[name="modus"]').forEach((r) => r.onchange = () =>
     $("website-velden").classList.toggle("verborgen", document.querySelector('input[name="modus"]:checked').value !== "website"));
-  ["s-naam", "s-ww", "s-ww2", "s-url", "s-token"].forEach((i) => $(i).oninput = () => $("s-fout").textContent = "");
+  ["s-gebr", "s-naam", "s-ww", "s-ww2", "s-url", "s-token"].forEach((i) => $(i).oninput = () => $("s-fout").textContent = "");
   $("s-knop").onclick = async () => {
     const modus = document.querySelector('input[name="modus"]:checked').value;
     if ($("s-ww").value !== $("s-ww2").value) { $("s-fout").textContent = "De wachtwoorden zijn niet gelijk."; return; }
     $("s-knop").disabled = true; $("s-knop").textContent = "Sleutel maken…";
-    const r = await api().installeer({ modus, naam: $("s-naam").value, wachtwoord: $("s-ww").value, site_url: $("s-url").value, token: $("s-token").value });
+    const r = await api().installeer({ modus, gebruikersnaam: $("s-gebr").value, naam: $("s-naam").value, wachtwoord: $("s-ww").value, site_url: $("s-url").value, token: $("s-token").value });
     $("s-knop").disabled = false; $("s-knop").textContent = "Sleutel maken en starten";
     if (r.fout) { $("s-fout").textContent = r.fout; return; }
     st.toestand = await api().toestand();
@@ -72,20 +72,24 @@ function toonSetup() {
 
 function toonSlot() {
   toon("scherm-slot");
-  $("slot-naam").textContent = st.toestand.naam || "";
-  $("o-ww").value = ""; $("o-ww").focus();
+  $("slot-naam").textContent = "Inloggen";
+  $("o-ww").value = ""; $("o-gebr").focus();
   const go = async () => {
-    const r = await api().ontgrendel($("o-ww").value);
+    const r = await api().ontgrendel($("o-gebr").value, $("o-ww").value);
     if (r.fout) { $("o-fout").textContent = r.fout; return; }
-    $("o-fout").textContent = ""; startApp();
+    $("o-fout").textContent = "";
+    st.toestand = await api().toestand();
+    startApp();
   };
   $("o-knop").onclick = go;
   $("o-ww").onkeydown = (e) => { $("o-fout").textContent = ""; if (e.key === "Enter") go(); };
+  $("o-gebr").onkeydown = (e) => { $("o-fout").textContent = ""; if (e.key === "Enter") $("o-ww").focus(); };
 }
 
 async function startApp() {
   toon("scherm-app");
   $("kop-naam").textContent = st.toestand.naam;
+  if (st.toestand.moet_wijzigen) return tekenWachtwoordWijzigen();
   $("demo-label").classList.toggle("verborgen", st.toestand.modus !== "demo");
   const vergrendelNu = async () => { clearTimeout(st.timer); await api().vergrendel(); st.items = []; st.gezien = null; toonSlot(); };
   $("knop-vergrendel").onclick = vergrendelNu;
@@ -141,7 +145,7 @@ function bezig() {
   const a = document.activeElement;
   return a && $("inhoud").contains(a) && ["INPUT", "TEXTAREA", "SELECT"].includes(a.tagName) && a.id !== "zoek";
 }
-function teken(automatisch) { tekenNav(); if (automatisch && bezig()) return; if (st.pagina === "dagstart") tekenDagstart(); else if (st.pagina === "lijst") tekenLijst(); else if (st.pagina === "berichten") tekenBerichten(); else if (st.pagina === "wachtlijst") tekenWachtlijst(); }
+function teken(automatisch) { if (st.toestand && st.toestand.moet_wijzigen) return tekenWachtwoordWijzigen(); tekenNav(); if (automatisch && bezig()) return; if (st.pagina === "dagstart") tekenDagstart(); else if (st.pagina === "lijst") tekenLijst(); else if (st.pagina === "berichten") tekenBerichten(); else if (st.pagina === "wachtlijst") tekenWachtlijst(); else if (st.pagina === "gebruikers") tekenGebruikers(); }
 
 function tekenNav() {
   const tel = (f) => st.items.filter(f).length;
@@ -164,7 +168,7 @@ function tekenNav() {
     r("lijst", "mijn", "&#9733;", "Mijn items", tel((i) => isOpen(i) && i.in_behandeling_door === st.toestand.naam)) +
     r("lijst", "afgehandeld", "&#10003;", "Afgehandeld") +
     '<div class="voet"><div class="kop">Beheer</div>' +
-    r("instellingen", "", "&#9881;", "Instellingen") + r("sleutels", "", "&#128273;", "Sleutels") +
+    (st.toestand.rol === "beheerder" ? r("instellingen", "", "&#9881;", "Instellingen") + r("gebruikers", "", "&#128101;", "Gebruikers") : "") + r("sleutels", "", "&#128273;", "Sleutels") +
     (st.toestand.modus === "demo" ? '<div class="nav" id="demo-meer"><span class="ic">+</span>Demo: nieuwe voorbeelden</div>' : "") + "</div>";
   $("nav").querySelectorAll(".nav[data-p]").forEach((el) => el.onclick = () => {
     st.pagina = el.dataset.p; if (el.dataset.f) st.filter = el.dataset.f; st.sel = null;
@@ -222,6 +226,76 @@ async function tekenWachtlijst() {
     const x = await api().wachtlijst_verwijder(b.dataset.verw); if (x.fout) toast(x.fout);
     tekenWachtlijst();
   });
+}
+
+/* ---------- eigen wachtwoord (ook verplicht bij een startwachtwoord) ---------- */
+function tekenWachtwoordWijzigen() {
+  $("nav").innerHTML = "";
+  zetKop("Account", "Wachtwoord wijzigen");
+  if ($("ww-oud")) return;   // niet opnieuw tekenen; anders verdwijnt wat je typt
+  $("inhoud").innerHTML = `<div class="detail"><div class="kaart" style="max-width:460px">
+    <h2>Kies een eigen wachtwoord</h2>
+    <p class="zacht" style="font-size:13px">Je hebt een startwachtwoord gekregen. Kies nu een eigen wachtwoord van minimaal 10 tekens. Tot die tijd kun je niets anders doen.</p>
+    <label>Huidig wachtwoord</label><input id="ww-oud" type="password" autofocus>
+    <label>Nieuw wachtwoord</label><input id="ww-nieuw" type="password">
+    <label>Nieuw wachtwoord herhalen</label><input id="ww-nieuw2" type="password">
+    <div id="ww-fout" class="fout"></div>
+    <button class="knop p breed" id="ww-ok">Opslaan</button></div></div>`;
+  const opslaan = async () => {
+    if ($("ww-nieuw").value !== $("ww-nieuw2").value) { $("ww-fout").textContent = "De nieuwe wachtwoorden zijn niet gelijk."; return; }
+    const r = await api().wijzig_wachtwoord($("ww-oud").value, $("ww-nieuw").value);
+    if (r.fout) { $("ww-fout").textContent = r.fout; return; }
+    st.toestand = await api().toestand();
+    startApp();
+  };
+  $("ww-ok").onclick = opslaan;
+  $("ww-nieuw2").onkeydown = (e) => { if (e.key === "Enter") opslaan(); };
+}
+
+/* ---------- gebruikers (alleen beheerder) ---------- */
+let resetVoor = null;
+async function tekenGebruikers() {
+  zetKop("Beheer", "Gebruikers");
+  const r = await api().gebruikers();
+  if (st.pagina !== "gebruikers") return;
+  if (r.fout) { $("inhoud").innerHTML = `<div class="leeg">${esc(r.fout)}</div>`; return; }
+  const rijen = r.gebruikers.map((g) => `<tr>
+    <td><b>${esc(g.naam)}</b></td><td style="font-family:monospace">${esc(g.gebruikersnaam)}</td>
+    <td>${g.rol === "beheerder" ? "Beheerder" : "Balie"}</td>
+    <td>${g.moet_wijzigen ? '<span class="chip oranje">startwachtwoord</span>' : "Actief"}</td>
+    <td>${g.gebruikersnaam === r.ik ? "" : `<button class="knop klein" data-reset="${esc(g.gebruikersnaam)}">Nieuw startwachtwoord</button>`}</td></tr>`).join("");
+  const reset = resetVoor ? `<div class="kaart"><h2>Nieuw startwachtwoord voor ${esc(resetVoor)}</h2>
+    <p class="zacht" style="font-size:13px">Dit zet de huidige sleutel van ${esc(resetVoor)} uit en maakt een nieuwe. Berichten die al binnen waren, kan ${esc(resetVoor)} daarna niet meer lezen.</p>
+    <label>Startwachtwoord (minimaal 10 tekens)</label><input id="rs-ww" type="password">
+    <div class="rij"><button class="knop gevaar" id="rs-ok">Reset</button><button class="knop" id="rs-weg">Annuleren</button></div></div>` : "";
+  $("inhoud").innerHTML = `<div class="detail">
+    <div class="kaart"><h2>Gebruikers op deze pc</h2>
+      <table class="sl"><tr><th>Naam</th><th>Gebruikersnaam</th><th>Rol</th><th>Status</th><th></th></tr>${rijen}</table></div>
+    ${reset}
+    <div class="kaart"><h2>Nieuwe gebruiker</h2>
+      <div class="twee"><div><label>Gebruikersnaam</label><input id="nu-gebr" placeholder="bijv. al"></div><div><label>Naam</label><input id="nu-naam" placeholder="Anoeska Louwsma"></div></div>
+      <div class="twee"><div><label>Rol</label><select id="nu-rol"><option value="balie">Balie</option><option value="beheerder">Beheerder</option></select></div>
+      <div><label>Startwachtwoord</label><input id="nu-ww" type="password"></div></div>
+      <p class="zacht" style="font-size:12.5px">Die persoon kiest bij de eerste keer inloggen een eigen wachtwoord.</p>
+      <button class="knop p" id="nu-ok">Gebruiker toevoegen</button></div></div>`;
+  $("inhoud").querySelectorAll("button[data-reset]").forEach((b) => b.onclick = () => { resetVoor = b.dataset.reset; tekenGebruikers(); });
+  if (resetVoor) {
+    $("rs-weg").onclick = () => { resetVoor = null; tekenGebruikers(); };
+    $("rs-ok").onclick = async () => {
+      if (!confirm(`Nieuw startwachtwoord en nieuwe sleutel voor ${resetVoor}? Dit kan niet ongedaan worden gemaakt.`)) return;
+      $("rs-ok").disabled = true; $("rs-ok").textContent = "Sleutel maken…";   // RSA-sleutel maken duurt even
+      const x = await api().gebruiker_reset(resetVoor, $("rs-ww").value);
+      if (x.fout) { toast(x.fout); $("rs-ok").disabled = false; $("rs-ok").textContent = "Reset"; return; }
+      if (x.waarschuwing) toast(x.waarschuwing);
+      resetVoor = null; tekenGebruikers();
+    };
+  }
+  $("nu-ok").onclick = async () => {
+    $("nu-ok").disabled = true; $("nu-ok").textContent = "Sleutel maken…";   // RSA-sleutel maken duurt even
+    const x = await api().gebruiker_toevoegen($("nu-gebr").value, $("nu-naam").value, $("nu-rol").value, $("nu-ww").value);
+    if (x.fout) { toast(x.fout); $("nu-ok").disabled = false; $("nu-ok").textContent = "Gebruiker toevoegen"; return; }
+    tekenGebruikers();
+  };
 }
 
 function zetKop(eyebrow, titel) { $("kop-eyebrow").textContent = eyebrow; $("kop-titel").textContent = titel; }
@@ -404,8 +478,8 @@ async function tekenSleutels() {
   $("inhoud").innerHTML = `<div class="detail"><div class="kaart"><h2>Actieve sleutels</h2>
     <p class="zacht" style="font-size:12.5px">Het formulier op de website versleutelt voor alle actieve sleutels. Gaat een collega weg of raakt een pc kwijt? Zet die sleutel uit; nieuwe verzoeken zijn dan niet meer leesbaar met die sleutel. Een nieuwe pc of collega installeert dit programma en maakt zelf een sleutel aan; die leest alleen verzoeken van daarna.</p>
     <table class="sl"><tr><th>Naam</th><th>Sleutel</th><th>Sinds</th><th>Status</th><th></th></tr>
-    ${r.keys.map((k) => `<tr><td><b>${esc(k.naam)}</b>${k.kid === r.eigen ? ' <span class="chip on">deze pc</span>' : ""}</td><td style="font-family:monospace">${esc(k.kid)}</td><td>${k.created_at ? tijd(k.created_at) : ""}</td><td>${k.actief ? "Actief" : "Uit"}</td>
-      <td>${k.kid === r.eigen ? "" : `<button class="knop klein" data-kid="${esc(k.kid)}" data-a="${k.actief ? 0 : 1}">${k.actief ? "Uitzetten" : "Aanzetten"}</button>`}</td></tr>`).join("")}</table></div></div>`;
+    ${r.keys.map((k) => `<tr><td><b>${esc(k.naam)}</b>${(r.eigen || []).includes(k.kid) ? ' <span class="chip on">deze pc</span>' : ""}</td><td style="font-family:monospace">${esc(k.kid)}</td><td>${k.created_at ? tijd(k.created_at) : ""}</td><td>${k.actief ? "Actief" : "Uit"}</td>
+      <td>${(r.eigen || []).includes(k.kid) || st.toestand.rol !== "beheerder" ? "" : `<button class="knop klein" data-kid="${esc(k.kid)}" data-a="${k.actief ? 0 : 1}">${k.actief ? "Uitzetten" : "Aanzetten"}</button>`}</td></tr>`).join("")}</table></div></div>`;
   $("inhoud").querySelectorAll("button[data-kid]").forEach((b) => b.onclick = async () => {
     const uitzetten = b.dataset.a === "0";
     if (uitzetten && !confirm("Deze sleutel uitzetten? Er komen dan geen nieuwe verzoeken of berichten meer binnen voor deze pc of collega. Wat al binnen is, blijft leesbaar voor wie de privésleutel heeft. Een uitgezette sleutel kun je weer aanzetten.")) return;

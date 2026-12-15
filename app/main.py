@@ -23,6 +23,7 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import ai
+import base64
 import crypto_kern
 import filter as anoniem
 import logica
@@ -58,6 +59,28 @@ def _naam_bezet(bron, naam, eigen_kid=None):
                for k in bron.sleutels())
 
 
+WW_MIN = 10
+ROLLEN = ("beheerder", "balie")
+ALLEEN_BEHEERDER = {"zet_sleutel", "bewaar_instellingen", "koppel_website", "gebruiker_toevoegen",
+                    "gebruiker_reset", "gebruikers", "test_mail"}
+VRIJ_TIJDENS_WIJZIGING = {"toestand", "wijzig_wachtwoord", "vergrendel", "hartslag", "ontgrendel", "installeer"}
+
+
+def _gebruikersnaam(x):
+    s = (x or "").strip().lower()
+    return s if re.fullmatch(r"[a-z0-9]{2,20}", s) else None
+
+
+def _dek_wikkel(ww, dek):
+    """Wikkelt de pc-sleutel (dek) met een wachtwoord. Elke gebruiker heeft zo een eigen kopie."""
+    z = opslag.Kluis.nieuw_zout()
+    return {"dek": opslag.Kluis(ww, z).dicht(base64.b64encode(dek).decode()), "dek_zout": z}
+
+
+def _dek_ontwikkel(ww, u):
+    return base64.b64decode(opslag.Kluis(ww, u["dek_zout"]).open(u["dek"]))
+
+
 def bron_pad(*delen):
     basis = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
     return os.path.join(basis, *delen)
@@ -75,7 +98,7 @@ class Api:
 
     def __init__(self):
         self.cfg = opslag.laad()
-        if self.cfg and not str(self.cfg.get("privesleutel", "")).endswith(".json"):
+        if self.cfg and "gebruikers" not in self.cfg and not str(self.cfg.get("privesleutel", "")).endswith(".json"):
             # Oude versie (1.0.x) gebruikte een ander sleutelformaat: opnieuw instellen.
             os.replace(opslag.CONFIG, opslag.CONFIG + ".oud")
             self.cfg = None
@@ -84,6 +107,9 @@ class Api:
         self.sleutel = None
         self.kluis = None
         self.bron = None
+        self.dek = None
+        self.gebruiker = self.rol = self.naam = None
+        self.moet_wijzigen = False
         self.cache_keys = []
         self.lock = threading.Lock()
 
@@ -93,24 +119,26 @@ class Api:
             "versie": VERSIE,
             "ingesteld": self.cfg is not None,
             "ontgrendeld": self.sleutel is not None,
-            "naam": (self.cfg or {}).get("naam"),
+            "naam": self.naam,
+            "gebruiker": self.gebruiker,
+            "rol": self.rol,
+            "moet_wijzigen": self.moet_wijzigen,
             "modus": (self.cfg or {}).get("modus"),
             "map": opslag.MAP,
         }
 
     def installeer(self, d):
         try:
+            gebr = _gebruikersnaam(d.get("gebruikersnaam"))
+            if not gebr:
+                return {"fout": "Kies een gebruikersnaam: alleen letters en cijfers, 2 tot 20 tekens."}
             naam = (d.get("naam") or "").strip()
             ww = d.get("wachtwoord") or ""
             if len(naam) < 2:
                 return {"fout": "Vul een naam in (bijv. Balie of je voornaam)."}
-            if len(ww) < 10:
-                return {"fout": "Kies een wachtwoord van minimaal 10 tekens."}
+            if len(ww) < WW_MIN:
+                return {"fout": f"Kies een wachtwoord van minimaal {WW_MIN} tekens."}
             modus = d.get("modus", "demo")
-            zout = opslag.Kluis.nieuw_zout()
-            kluis = opslag.Kluis(ww, zout)
-            veilige_naam = "".join(c for c in naam.lower() if c.isalnum()) or "pc"
-
             if modus == "website":
                 url = (d.get("site_url") or "").strip().rstrip("/")
                 token = (d.get("token") or "").strip()
@@ -122,22 +150,26 @@ class Api:
                 url, token = "", ""
                 bron = DemoBron(os.path.join(opslag.MAP, "demo_database.json"))
 
-            # Namen moeten uniek zijn: anders komen berichten bij twee sleutels terecht
-            # en overschrijft een nieuwe sleutel de privésleutel van een ander.
-            if _naam_bezet(bron, naam) or os.path.exists(os.path.join(opslag.SLEUTELMAP, f"prive_{veilige_naam}.json")):
-                return {"fout": f"De naam '{naam}' is al in gebruik. Kies een andere naam."}
+            # Namen en gebruikersnamen moeten uniek zijn: anders komen berichten bij de verkeerde
+            # sleutel terecht en overschrijft een nieuwe sleutel de privésleutel van iemand anders.
+            if _naam_bezet(bron, naam) or os.path.exists(os.path.join(opslag.SLEUTELMAP, f"prive_{gebr}.json")):
+                return {"fout": f"De naam '{naam}' of gebruikersnaam '{gebr}' is al in gebruik."}
 
-            prive, _ = crypto_kern.maak_sleutelpaar(veilige_naam, ww, opslag.SLEUTELMAP)
+            prive, spki = crypto_kern.maak_sleutelpaar(gebr, ww, opslag.SLEUTELMAP)
             sleutel = crypto_kern.Sleutel(prive, ww)
             bron.registreer_sleutel(naam, sleutel.spki_b64)
             if modus == "demo":
                 bron.voeg_voorbeelden_toe()
                 self._demo_collega(bron, sleutel.kid, sleutel.spki_b64)
 
+            dek = os.urandom(32)
+            kluis = opslag.Kluis.met_sleutel(dek)
+            u = {"naam": naam, "rol": "beheerder", "kid": sleutel.kid, "spki": sleutel.spki_b64,
+                 "prive": prive, "moet_wijzigen": False, **_dek_wikkel(ww, dek)}
             self.cfg = {
-                "naam": naam, "modus": modus, "site_url": url, "zout": zout,
+                "modus": modus, "site_url": url,
                 "token": kluis.dicht(token) if token else "",
-                "privesleutel": prive, "kid": sleutel.kid,
+                "gebruikers": {gebr: u},
                 # Demo: de sleutels die we zelf net aanmaakten zijn herkend. Bij de website
                 # moet je de sleutels die al op de site staan eerst zelf nakijken.
                 "bekende_sleutels": sorted({k["kid"] for k in bron.sleutels() if k.get("actief")} | {sleutel.kid})
@@ -150,7 +182,7 @@ class Api:
                          "wachtwoord": "", "afzender": "info@fysiotherapie-rozengracht.nl"},
             }
             opslag.bewaar(self.cfg)
-            self.sleutel, self.kluis, self.bron = sleutel, kluis, bron
+            self._zet_sessie(gebr, u, sleutel, dek, bron)
             return {"ok": True, "kid": sleutel.kid}
         except Exception as e:
             return fout(e)
@@ -166,25 +198,153 @@ class Api:
                                                "Klik op Antwoorden om iets terug te sturen."}, [eigen_spki, spki])
         bron.stuur_bericht({"van": collega_kid, "aan": eigen_kid, "envelop": env})
 
-    def ontgrendel(self, ww):
+    def _eigen_kids(self):
+        return {u["kid"] for u in (self.cfg or {}).get("gebruikers", {}).values()}
+
+    def _zet_sessie(self, gebr, u, sleutel, dek, bron):
+        self.gebruiker, self.rol, self.naam = gebr, u["rol"], u["naam"]
+        self.sleutel, self.dek = sleutel, dek
+        self.kluis = opslag.Kluis.met_sleutel(dek)
+        self.bron = bron
+        self.moet_wijzigen = bool(u.get("moet_wijzigen"))
+        self.cache = {}
+
+    def _migreer_oud(self, ww):
+        """Een installatie van vóór 1.6.0 heeft één sleutel met het pc-wachtwoord. Die wordt één gebruiker."""
+        c = self.cfg
+        sleutel = crypto_kern.Sleutel(c["privesleutel"], ww)     # faalt bij een fout wachtwoord
+        oud = opslag.Kluis(ww, c["zout"])
+        token = oud.open(c.get("token", ""))
+        smtp_ww = oud.open(c.get("smtp", {}).get("wachtwoord", ""))
+        ai_sl = oud.open(c.get("ai", {}).get("sleutel", "")) if c.get("ai", {}).get("sleutel") else ""
+        dek = os.urandom(32)
+        nk = opslag.Kluis.met_sleutel(dek)
+        c["token"] = nk.dicht(token) if token else ""
+        if "smtp" in c:
+            c["smtp"]["wachtwoord"] = nk.dicht(smtp_ww) if smtp_ww else ""
+        if c.get("ai", {}).get("sleutel"):
+            c["ai"]["sleutel"] = nk.dicht(ai_sl)
+        gebr = _gebruikersnaam("".join(ch for ch in c["naam"].lower() if ch.isalnum())) or "pc"
+        c["gebruikers"] = {gebr: {"naam": c["naam"], "rol": "beheerder", "kid": sleutel.kid,
+                                  "spki": sleutel.spki_b64, "prive": c["privesleutel"],
+                                  "moet_wijzigen": False, **_dek_wikkel(ww, dek)}}
+        for sleutelnaam in ("naam", "kid", "zout", "privesleutel"):
+            c.pop(sleutelnaam, None)
+        opslag.bewaar(c)
+
+    def ontgrendel(self, gebruiker, ww):
+        if not self.cfg:
+            return {"fout": "Het programma is nog niet ingesteld."}
+        niet = {"fout": "Gebruikersnaam of wachtwoord klopt niet."}
         try:
-            sleutel = crypto_kern.Sleutel(self.cfg["privesleutel"], ww)
-        except ValueError:
-            return {"fout": "Onjuist wachtwoord."}
-        except FileNotFoundError:
-            return {"fout": f"Privésleutel niet gevonden: {self.cfg['privesleutel']}"}
-        self.sleutel = sleutel
-        self.kluis = opslag.Kluis(ww, self.cfg["zout"])
+            if "gebruikers" not in self.cfg:
+                self._migreer_oud(ww)
+            gebr = (gebruiker or "").strip().lower()
+            u = self.cfg["gebruikers"].get(gebr)
+            if not u:
+                return niet
+            sleutel = crypto_kern.Sleutel(u["prive"], ww)
+            dek = _dek_ontwikkel(ww, u)
+        except Exception:
+            return niet
         if self.cfg["modus"] == "website":
-            self.bron = WebsiteBron(self.cfg["site_url"], self.kluis.open(self.cfg["token"]))
+            bron = WebsiteBron(self.cfg["site_url"], opslag.Kluis.met_sleutel(dek).open(self.cfg["token"]))
         else:
-            self.bron = DemoBron(os.path.join(opslag.MAP, "demo_database.json"))
-        return {"ok": True}
+            bron = DemoBron(os.path.join(opslag.MAP, "demo_database.json"))
+        self._zet_sessie(gebr, u, sleutel, dek, bron)
+        return {"ok": True, "moet_wijzigen": self.moet_wijzigen}
 
     def vergrendel(self):
-        self.sleutel = self.kluis = self.bron = None
+        self.sleutel = self.kluis = self.bron = self.dek = None
+        self.gebruiker = self.rol = self.naam = None
+        self.moet_wijzigen = False
         self.cache = {}
         return {"ok": True}
+
+    def wijzig_wachtwoord(self, oud, nieuw):
+        """Eigen wachtwoord wijzigen. Ook de eerste keer na een startwachtwoord."""
+        try:
+            if not self.sleutel:
+                return {"fout": "Vergrendeld"}
+            if len(nieuw or "") < WW_MIN:
+                return {"fout": f"Kies een wachtwoord van minimaal {WW_MIN} tekens."}
+            if nieuw == oud:
+                return {"fout": "Het nieuwe wachtwoord moet anders zijn dan het huidige."}
+            u = self.cfg["gebruikers"][self.gebruiker]
+            try:
+                dek = _dek_ontwikkel(oud, u)          # controleert het huidige wachtwoord
+                crypto_kern.wijzig_sleutel_wachtwoord(u["prive"], oud, nieuw)
+            except Exception:
+                return {"fout": "Het huidige wachtwoord klopt niet."}
+            u.update(_dek_wikkel(nieuw, dek))
+            u["moet_wijzigen"] = False
+            opslag.bewaar(self.cfg)
+            self.sleutel = crypto_kern.Sleutel(u["prive"], nieuw)
+            self.moet_wijzigen = False
+            return {"ok": True}
+        except Exception as e:
+            return fout(e)
+
+    # ---------- gebruikers (alleen beheerder) ----------
+    def gebruikers(self):
+        return {"gebruikers": [{"gebruikersnaam": g, "naam": u["naam"], "rol": u["rol"],
+                                "moet_wijzigen": bool(u.get("moet_wijzigen"))}
+                               for g, u in sorted(self.cfg["gebruikers"].items())],
+                "ik": self.gebruiker}
+
+    def gebruiker_toevoegen(self, gebruikersnaam, naam, rol, startww):
+        try:
+            gebr = _gebruikersnaam(gebruikersnaam)
+            if not gebr:
+                return {"fout": "Kies een gebruikersnaam: alleen letters en cijfers, 2 tot 20 tekens."}
+            naam = (naam or "").strip()
+            if len(naam) < 2:
+                return {"fout": "Vul een naam in."}
+            if rol not in ROLLEN:
+                return {"fout": "Kies een rol: beheerder of balie."}
+            if len(startww or "") < WW_MIN:
+                return {"fout": f"Het startwachtwoord moet minimaal {WW_MIN} tekens zijn."}
+            if gebr in self.cfg["gebruikers"] or os.path.exists(os.path.join(opslag.SLEUTELMAP, f"prive_{gebr}.json")):
+                return {"fout": f"De gebruikersnaam '{gebr}' bestaat al."}
+            if _naam_bezet(self.bron, naam):
+                return {"fout": f"De naam '{naam}' is al in gebruik."}
+            prive, spki = crypto_kern.maak_sleutelpaar(gebr, startww, opslag.SLEUTELMAP)
+            kid = self.bron.registreer_sleutel(naam, spki)
+            self.cfg["gebruikers"][gebr] = {"naam": naam, "rol": rol, "kid": kid, "spki": spki,
+                                            "prive": prive, "moet_wijzigen": True, **_dek_wikkel(startww, self.dek)}
+            opslag.bewaar(self.cfg)
+            return {"ok": True}
+        except Exception as e:
+            return fout(e)
+
+    def gebruiker_reset(self, gebruikersnaam, nieuw_ww):
+        """Nieuw startwachtwoord en nieuwe sleutel. De oude sleutel wordt uitgezet."""
+        try:
+            gebr = _gebruikersnaam(gebruikersnaam)
+            u = self.cfg["gebruikers"].get(gebr or "")
+            if not u:
+                return {"fout": "Deze gebruiker bestaat niet."}
+            if gebr == self.gebruiker:
+                return {"fout": "Gebruik 'Wachtwoord wijzigen' voor je eigen account."}
+            if len(nieuw_ww or "") < WW_MIN:
+                return {"fout": f"Het startwachtwoord moet minimaal {WW_MIN} tekens zijn."}
+            # Eerst een tijdelijk bestand: pas als de nieuwe sleutel op de website staat, wordt hij de echte.
+            tijdelijk = gebr + "_nieuw"
+            tmp_pad, spki = crypto_kern.maak_sleutelpaar(tijdelijk, nieuw_ww, opslag.SLEUTELMAP)
+            kid = self.bron.registreer_sleutel(u["naam"], spki)
+            pad = os.path.join(opslag.SLEUTELMAP, f"prive_{gebr}.json")
+            os.replace(tmp_pad, pad)
+            oude_kid = u["kid"]
+            try:
+                self.bron.zet_sleutel(oude_kid, False)
+            except Exception:
+                traceback.print_exc()
+            u.update({"kid": kid, "spki": spki, "prive": pad, "moet_wijzigen": True, **_dek_wikkel(nieuw_ww, self.dek)})
+            opslag.bewaar(self.cfg)
+            return {"ok": True,
+                    "waarschuwing": f"Berichten die al binnen waren, kan {u['naam']} met de nieuwe sleutel niet lezen."}
+        except Exception as e:
+            return fout(e)
 
     # ---------- verzoeken ----------
     def haal_op(self):
@@ -243,19 +403,19 @@ class Api:
             self.bron.werk_bij(r["id"], {"gemaild": True})
             onderwerp, tekst = logica.maak_afmeldmail(g, r["created_at"])
             logica.verstuur_mail(smtp, self.kluis.open(smtp.get("wachtwoord", "")), adres, onderwerp, tekst)
-            self.bron.werk_bij(r["id"], {"log_add": {"wie": self.cfg["naam"],
+            self.bron.werk_bij(r["id"], {"log_add": {"wie": self.naam,
                                                      "tekst": f"Afmeldmail verstuurd naar {g['behandelaar']} (zonder naam)"}})
             r["gemaild"] = True
         except Exception as e:
             try:
-                self.bron.werk_bij(r["id"], {"gemaild": False, "log_add": {"wie": self.cfg["naam"], "tekst": f"Afmeldmail mislukt: {e}"}})
+                self.bron.werk_bij(r["id"], {"gemaild": False, "log_add": {"wie": self.naam, "tekst": f"Afmeldmail mislukt: {e}"}})
             except Exception:
                 pass
 
     def werk_bij(self, id_, velden, logtekst=None):
         try:
             if logtekst:
-                velden = {**velden, "log_add": {"wie": self.cfg["naam"], "tekst": logtekst}}
+                velden = {**velden, "log_add": {"wie": self.naam, "tekst": logtekst}}
             with self.lock:
                 self.bron.werk_bij(id_, velden)
             return {"ok": True}
@@ -269,7 +429,7 @@ class Api:
                 return {"fout": "Notitie is leeg."}
             spkis = [k["spki"] for k in self.bron.sleutels() if k.get("actief")]
             env = crypto_kern.versleutel({"tekst": tekst}, spkis)
-            self.bron.werk_bij(id_, {"notitie_add": {"wie": self.cfg["naam"], "envelop": env}})
+            self.bron.werk_bij(id_, {"notitie_add": {"wie": self.naam, "envelop": env}})
             return {"ok": True}
         except Exception as e:
             return fout(e)
@@ -300,7 +460,7 @@ class Api:
     def instellingen(self):
         c = self.cfg
         return {
-            "naam": c["naam"], "modus": c["modus"], "site_url": c.get("site_url", ""), "kid": c.get("kid"),
+            "naam": self.naam, "modus": c["modus"], "site_url": c.get("site_url", ""), "kid": self.sleutel.kid if self.sleutel else None,
             "interval_sec": c.get("interval_sec", 30), "te_lang_uur": c.get("te_lang_uur", 4),
             "behandelaars": "\n".join(f"{n} = {m}" for n, m in c.get("behandelaars", {}).items()),
             "smtp": {**c.get("smtp", {}), "wachtwoord": ""},
@@ -357,7 +517,7 @@ class Api:
                 alle = self.bron.sleutels()
             bekend = set(self.cfg.get("bekende_sleutels") or [])
             nieuw = [{"naam": k["naam"], "sinds": k.get("created_at", "")} for k in alle
-                     if k.get("actief") and k["kid"] not in bekend and k["kid"] != self.cfg.get("kid")]
+                     if k.get("actief") and k["kid"] not in bekend and k["kid"] not in self._eigen_kids()]
             return {"nieuw": nieuw}
         except Exception as e:
             return {"nieuw": [], "fout": str(e)}
@@ -366,7 +526,7 @@ class Api:
         try:
             with self.lock:
                 alle = self.bron.sleutels()
-            self.cfg["bekende_sleutels"] = sorted({k["kid"] for k in alle if k.get("actief")} | {self.cfg.get("kid")})
+            self.cfg["bekende_sleutels"] = sorted({k["kid"] for k in alle if k.get("actief")} | self._eigen_kids())
             opslag.bewaar(self.cfg)
             return {"ok": True}
         except Exception as e:
@@ -375,7 +535,7 @@ class Api:
     def sleutels(self):
         try:
             return {"keys": [{k: v for k, v in s.items() if k != "spki"} for s in self.bron.sleutels()],
-                    "eigen": self.cfg.get("kid")}
+                    "eigen": sorted(self._eigen_kids())}
         except Exception as e:
             return fout(e)
 
@@ -387,7 +547,7 @@ class Api:
             return fout(e)
 
     def koppel_website(self, url, token):
-        """Zet een demo-installatie om naar de echte website. Sleutel en wachtwoord blijven gelijk."""
+        """Zet een demo-installatie om naar de echte website. Alle gebruikers op deze pc krijgen hun sleutel op de site."""
         try:
             url = (url or "").strip().rstrip("/")
             token = (token or "").strip()
@@ -397,10 +557,13 @@ class Api:
                 return {"fout": "Vul het API-token in."}
             bron = WebsiteBron(url, token)
             bron.ping()
-            if _naam_bezet(bron, self.cfg["naam"], self.cfg.get("kid")):
-                return {"fout": f"De naam '{self.cfg['naam']}' is op de website al in gebruik door een andere sleutel."}
-            bron.registreer_sleutel(self.cfg["naam"], self.sleutel.spki_b64)
-            self.cfg.update({"modus": "website", "site_url": url, "token": self.kluis.dicht(token)})
+            for u in self.cfg["gebruikers"].values():
+                if _naam_bezet(bron, u["naam"], u["kid"]):
+                    return {"fout": f"De naam '{u['naam']}' is op de website al in gebruik door een andere sleutel."}
+            for u in self.cfg["gebruikers"].values():
+                bron.registreer_sleutel(u["naam"], u["spki"])
+            kluis = opslag.Kluis.met_sleutel(self.dek)
+            self.cfg.update({"modus": "website", "site_url": url, "token": kluis.dicht(token)})
             opslag.bewaar(self.cfg)
             self.bron = bron
             demo = os.path.join(opslag.MAP, "demo_database.json")
@@ -483,8 +646,8 @@ class Api:
     def _kid_van(self, naam):
         if naam == "*":
             return "*"
-        if naam == self.cfg["naam"]:
-            return self.cfg["kid"]
+        if naam == self.naam:
+            return self.sleutel.kid
         for k in self.bron.sleutels():
             if k.get("actief") and k["naam"] == naam:
                 return k["kid"]
@@ -498,8 +661,8 @@ class Api:
 
     def namen(self):
         try:
-            namen = sorted({k["naam"] for k in self.bron.sleutels() if k.get("actief")} - {self.cfg["naam"]})
-            return {"namen": namen, "ik": self.cfg["naam"]}
+            namen = sorted({k["naam"] for k in self.bron.sleutels() if k.get("actief")} - {self.naam})
+            return {"namen": namen, "ik": self.naam}
         except Exception as e:
             return fout(e)
 
@@ -507,7 +670,7 @@ class Api:
         if not self.bron:
             return {"fout": "Vergrendeld"}
         try:
-            ik = self.cfg["kid"]
+            ik = self.sleutel.kid
             namen = self._naam_per_kid()
             naam_van = lambda kid: namen.get(kid, "(onbekend)")
             uit = []
@@ -538,7 +701,7 @@ class Api:
                 return {"fout": "Het bericht is leeg."}
             if len(tekst) > 4000:
                 return {"fout": "Het bericht is te lang (max. 4000 tekens)."}
-            ik = self.cfg["kid"]
+            ik = self.sleutel.kid
             aan_kid = self._kid_van(aan)
             if aan_kid is None:
                 return {"fout": f"{aan} heeft geen actieve sleutel."}
@@ -557,7 +720,7 @@ class Api:
         try:
             v = {}
             if velden.get("gelezen"):
-                v["gelezen_add"] = self.cfg["kid"]
+                v["gelezen_add"] = self.sleutel.kid
             if "klaar" in velden:
                 v["klaar"] = bool(velden["klaar"])
             self.bron.werk_bericht_bij(id_, v)
@@ -603,7 +766,7 @@ class Api:
                 return {"fout": "AI-concepten staan uit (Instellingen → AI-concepten)."}
             concept = ai.maak_concept(tekst_ai, a.get("info", ""), self.kluis.open(a.get("sleutel", "")), a.get("model"))
             concept = concept.replace("[NAAM]", g.get("naam") or "")
-            self.bron.werk_bij(id_, {"log_add": {"wie": self.cfg["naam"], "tekst": "AI-concept gemaakt (geanonimiseerde vraag)"}})
+            self.bron.werk_bij(id_, {"log_add": {"wie": self.naam, "tekst": "AI-concept gemaakt (geanonimiseerde vraag)"}})
             return {"concept": concept}
         except ai.AIFout as e:
             return {"fout": str(e)}
@@ -625,7 +788,7 @@ class Api:
                 return {"fout": "De mailserver is nog niet ingesteld (Instellingen → Mail)."}
             logica.verstuur_mail(smtp, self.kluis.open(smtp.get("wachtwoord", "")), aan,
                                  (onderwerp or "Uw vraag aan Fysiotherapie Rozengracht").strip(), tekst.strip())
-            velden = {"log_add": {"wie": self.cfg["naam"],
+            velden = {"log_add": {"wie": self.naam,
                                   "tekst": "Beantwoord per mail" + (" (met AI-concept)" if ai_gebruikt else "")}}
             if afhandelen:
                 velden["status"] = "afgehandeld"
@@ -761,7 +924,7 @@ PUBLIEK = {"toestand", "installeer", "ontgrendel", "vergrendel", "haal_op", "wer
            "verwijder", "bel", "piep", "instellingen", "bewaar_instellingen", "test_mail", "sleutels",
            "zet_sleutel", "nieuwe_sleutels", "sleutels_herkend", "koppel_website", "demo_voorbeelden", "hartslag", "snelkoppeling",
            "namen", "berichten", "stuur_bericht", "bericht_bij", "verwijder_bericht",
-           "controleer_update", "bijwerken",
+           "controleer_update", "bijwerken", "wijzig_wachtwoord", "gebruikers", "gebruiker_toevoegen", "gebruiker_reset",
            "wachtlijst", "wachtlijst_toevoegen", "wachtlijst_verwijder",
            "antwoord_voorbereiden", "ai_concept", "verstuur_antwoord", "scan_nu"}
 SLOT = os.path.join(opslag.MAP, "draait.json")
@@ -816,7 +979,13 @@ class Handler(BaseHTTPRequestHandler):
                 uit = True
             else:
                 with srv.lock:
-                    uit = getattr(srv.api, naam)(*args)
+                    api = srv.api
+                    if api.moet_wijzigen and naam not in VRIJ_TIJDENS_WIJZIGING:
+                        uit = {"fout": "Wijzig eerst je wachtwoord."}
+                    elif naam in ALLEEN_BEHEERDER and api.rol != "beheerder":
+                        uit = {"fout": "Alleen de beheerder kan dit."}
+                    else:
+                        uit = getattr(api, naam)(*args)
         except Exception as e:
             uit = fout(e)
         self._stuur(200, json.dumps(uit).encode(), "application/json")
