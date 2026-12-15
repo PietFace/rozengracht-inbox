@@ -128,6 +128,9 @@ class Api:
         }
 
     def installeer(self, d):
+        # Een bestaande installatie nooit overschrijven: dan zijn alle accounts, sleutels en berichten weg.
+        if self.cfg:
+            return {"fout": "Het programma is al ingesteld."}
         try:
             gebr = _gebruikersnaam(d.get("gebruikersnaam"))
             if not gebr:
