@@ -27,8 +27,8 @@ Om opnieuw te beginnen: sluit het programma, verwijder `%APPDATA%\RozengrachtInb
 | 10 | Antwoorden op het demo-bericht en versturen | Bericht verschijnt bij "Verstuurd". |
 | 11 | Nieuwe herinnering aan "Mezelf" | Staat in de herinneringen; komt terug op het ingestelde moment. |
 | 12 | Bericht openen en markeren als gelezen | Verdwijnt uit "ongelezen". Toont "Gelezen door: Balie". |
-| 13 | Instellingen → Updates → Controleer op updates | Geen update gevonden (er is nog geen 1.6.0-release). Huidige versie is 1.6.0. |
-| 14 | Venster sluiten, daarna een nieuw bericht ontvangen | Toast verschijnt nog niet (venster dicht), wat correct is in deze versie. Het programma blijft draaien. |
+| 13 | Start het programma (controle gebeurt vanzelf) | Geen update-balk bovenaan, want er is nog geen nieuwere release dan de huidige versie. |
+| 14 | Venster sluiten, daarna een nieuw bericht laten komen | Het programma blijft draaien op de achtergrond. Na het opnieuw openen van het venster staat het bericht er. |
 | 15 | Automatisch vergrendelen | Zie hieronder; niet in een gewone test te doen. |
 
 ## Niet in deze test
