@@ -22,11 +22,14 @@ jobs:
           cp -r app installeer.cmd LEESMIJ.md VERSIE uit/RozengrachtInbox/
           find uit -name '__pycache__' -prune -exec rm -rf {} +
           cd uit && zip -qr ../RozengrachtInbox.zip RozengrachtInbox
+          sha256sum RozengrachtInbox.zip > RozengrachtInbox.zip.sha256
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.versie.outputs.v }}
           name: Rozengracht Inbox ${{ steps.versie.outputs.v }}
           target_commitish: ${{ github.sha }}
           make_latest: true
-          files: RozengrachtInbox.zip
+          files: |
+            RozengrachtInbox.zip
+            RozengrachtInbox.zip.sha256
           body: Download RozengrachtInbox.zip, pak hem uit naar Documenten en volg LEESMIJ.md.

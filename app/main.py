@@ -7,6 +7,7 @@ Gebruikt alleen de standaardbibliotheek van Python (ondertekend), zodat Smart Ap
 Control niets blokkeert. Het scherm (map ui) draait in een eigen Edge-venster dat
 alleen met dit programma op deze pc praat (127.0.0.1 met een geheim token).
 """
+import hashlib
 import json
 import mimetypes
 import os
@@ -610,7 +611,12 @@ class Api:
             if zip_url and not zip_url.startswith(f"https://github.com/{UPDATE_REPO}/releases/download/"):
                 return {"huidig": VERSIE, "beschikbaar": False,
                         "fout": "De download-link van de nieuwste release klopt niet; er is niets bijgewerkt."}
-            self._update = {"versie": nieuw, "url": zip_url}
+            sha_url = next((a["browser_download_url"] for a in rel.get("assets", [])
+                            if a.get("name") == "RozengrachtInbox.zip.sha256"), None)
+            if zip_url and (not sha_url or not sha_url.startswith(f"https://github.com/{UPDATE_REPO}/releases/download/")):
+                return {"huidig": VERSIE, "beschikbaar": False,
+                        "fout": "Deze release heeft geen geldige controle-som; er is niets bijgewerkt."}
+            self._update = {"versie": nieuw, "url": zip_url, "sha_url": sha_url}
             return {"huidig": VERSIE, "nieuw": nieuw,
                     "beschikbaar": bool(zip_url) and _versie_tuple(nieuw) > _versie_tuple(VERSIE)}
         except Exception as e:
@@ -628,6 +634,12 @@ class Api:
             req = urllib.request.Request(upd["url"], headers={"User-Agent": f"RozengrachtInbox/{VERSIE}"})
             with urllib.request.urlopen(req, timeout=120) as r:
                 data = r.read()
+            # Controle-som van de release: detecteert een onvolledige of gewijzigde download.
+            with urllib.request.urlopen(urllib.request.Request(
+                    upd["sha_url"], headers={"User-Agent": f"RozengrachtInbox/{VERSIE}"}), timeout=30) as r:
+                verwacht = r.read().decode().split()[0].lower()
+            if hashlib.sha256(data).hexdigest() != verwacht:
+                return {"fout": "De controle-som van de download klopt niet; er is niets veranderd."}
             z = zipfile.ZipFile(io.BytesIO(data))
             namen = z.namelist()
             if "RozengrachtInbox/app/main.py" not in namen or "RozengrachtInbox/VERSIE" not in namen:

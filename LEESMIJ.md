@@ -52,4 +52,4 @@ De inhoud van een verzoek (naam, telefoon, e-mail, bericht, onderwerp) is versle
 
 Notities en berichten tussen collega's zijn wel versleuteld.
 
-Nieuwe versie uitbrengen: verhoog `VERSIE` en push naar main; GitHub maakt dan een release met de zip.
+Nieuwe versie uitbrengen: verhoog `VERSIE` en push naar main; GitHub maakt dan een release met de zip en een `RozengrachtInbox.zip.sha256`. De app controleert die controle-som voordat hij een update installeert.
