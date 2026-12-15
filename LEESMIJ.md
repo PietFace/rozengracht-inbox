@@ -41,4 +41,15 @@ De map bevat geen geheimen. Sleutels en instellingen staan per pc in `%APPDATA%\
 - `app/bron.py`: website-API en demo-database; `app/opslag.py`: instellingen (token en SMTP-wachtwoord versleuteld)
 - `app/ui/`: het scherm (HTML/CSS/JS in de huisstijl)
 
+## Wat staat er onversleuteld op de website?
+
+De inhoud van een verzoek (naam, telefoon, e-mail, bericht, onderwerp) is versleuteld. Wat wel leesbaar is voor de website:
+
+- **Soort** (terugbel, vraag, afmelding), **status**, **toegewezen collega** en **wie het item in behandeling heeft**.
+- **Tijdstippen** (aangemaakt, bijgewerkt) en **bron** (website, e-mail of balie).
+- **Of de afmeldmail verstuurd is** (ja/nee).
+- **Logboek**: korte regels zoals "Status: Gebeld" of "Afmeldmail verstuurd naar [behandelaar] (zonder naam)". Het logboek is niet versleuteld. Daarom staan er geen telefoonnummers in.
+
+Notities en berichten tussen collega's zijn wel versleuteld.
+
 Nieuwe versie uitbrengen: verhoog `VERSIE` en push naar main; GitHub maakt dan een release met de zip.
