@@ -203,10 +203,10 @@ async function tekenWachtlijst() {
     <td><button class="knop klein gevaar" data-verw="${esc(i.id)}">Verwijderen</button></td></tr>`;
   const rijen = groepen.map((g) => `<tr><td colspan="6" style="background:#f4f1ea;font-weight:600">${esc(g.naam || "Geen voorkeur")} <span class="zacht" style="font-weight:400">(${g.items.length})</span></td></tr>`
     + g.items.map(rij).join("")).join("");
-  $("inhoud").innerHTML = `<div class="kaart"><div class="rij"><button class="knop p" id="wacht-nieuw">+ Nieuwe aanmelding</button>
+  $("inhoud").innerHTML = `<div class="detail"><div class="kaart"><div class="rij"><button class="knop p" id="wacht-nieuw">+ Nieuwe aanmelding</button>
     <span class="zacht" style="font-size:12.5px">Gegevens worden na ${r.bewaar_dagen / 7} weken automatisch verwijderd.</span></div></div>${formulier}
     <table class="sl"><tr><th>Naam</th><th>Klachtgebied</th><th>Urgentie</th><th>Sinds</th><th>Notitie</th><th></th></tr>
-    ${rijen || '<tr><td colspan="6">Niemand op de wachtlijst.</td></tr>'}</table>`;
+    ${rijen || '<tr><td colspan="6">Niemand op de wachtlijst.</td></tr>'}</table></div>`;
   $("wacht-nieuw").onclick = () => { wachtForm = true; tekenWachtlijst(); };
   if (wachtForm) {
     $("wf-weg").onclick = () => { wachtForm = false; tekenWachtlijst(); };
