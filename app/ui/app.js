@@ -46,10 +46,32 @@ function samenvatting(it) {
 
 /* ---------- start ---------- */
 window.addEventListener("DOMContentLoaded", async () => {
+  await updateBijOpstarten();
   st.toestand = await api().toestand();
   $("st-versie").textContent = "versie " + st.toestand.versie;
   if (!st.toestand.ingesteld) toonSetup(); else toonSlot();
 });
+
+// Bij het opstarten: nieuwe versie meteen installeren, vóór het inlogscherm.
+// Lukt de controle niet (geen internet), dan start het programma gewoon.
+// Lukt de installatie niet, dan krijg je een melding met "Doorgaan" (zonder lus).
+async function updateBijOpstarten() {
+  if (sessionStorage.getItem("slaUpdateOver")) { sessionStorage.removeItem("slaUpdateOver"); return; }
+  let r;
+  try { r = await api().controleer_update(); } catch (e) { return; }
+  if (!r || !r.beschikbaar) return;
+  const kaart = (kop, tekst, knop = "") => `<div class="volscherm"><div class="kaart midden" style="width:440px;text-align:center"><img src="logo.png" class="logo-groot"><h1>${kop}</h1><p class="zacht">${tekst}</p>${knop}</div></div>`;
+  document.body.innerHTML = kaart(`Bijwerken naar ${esc(r.nieuw)}`, "Even geduld. Het programma start zo opnieuw.");
+  const x = await api().bijwerken();
+  if (x.fout) {
+    document.body.innerHTML = kaart("Bijwerken mislukt", esc(x.fout), '<button class="knop p" id="ga-door">Doorgaan</button>');
+    $("ga-door").onclick = () => { sessionStorage.setItem("slaUpdateOver", "1"); location.reload(); };
+    await new Promise(() => {});  // wacht op de knop
+  }
+  document.body.innerHTML = kaart(`Bijgewerkt naar ${esc(x.versie)}`, "Het programma start opnieuw in een nieuw venster. Dit venster mag je sluiten.");
+  setTimeout(() => window.close(), 4000);
+  await new Promise(() => {});  // blijf hier tot het venster dicht is
+}
 
 function toon(id) { for (const s of ["scherm-setup", "scherm-slot", "scherm-app"]) $(s).classList.toggle("verborgen", s !== id); }
 
