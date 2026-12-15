@@ -158,7 +158,8 @@ function tekenNav() {
     r("lijst", "afmelding", "&#10007;", "Afmeldingen", nieuw("afmelding")) +
     '<div class="kop">Team</div>' +
     r("berichten", "", "&#128172;", "Berichten", aantalBerichten()) +
-    r("wachtlijst", "", "&#9776;", "Wachtlijst") +
+    '<div class="kop">Wachtlijst</div>' +
+    r("wachtlijst", "", "&#9776;", "Aanmeldingen") +
     '<div class="kop">Filters</div>' +
     r("lijst", "mijn", "&#9733;", "Mijn items", tel((i) => isOpen(i) && i.in_behandeling_door === st.toestand.naam)) +
     r("lijst", "afgehandeld", "&#10003;", "Afgehandeld") +
