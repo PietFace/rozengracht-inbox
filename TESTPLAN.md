@@ -33,11 +33,20 @@ Om opnieuw te beginnen: sluit het programma, verwijder `%APPDATA%\RozengrachtInb
 | 17 | Aanmelding invullen (klachtgebied, urgentie, behandelaar) en opslaan | Staat in de lijst. "Hoog" staat bovenaan met gele achtergrond. |
 | 18 | Aanmelding verwijderen | Na bevestiging weg uit de lijst. |
 | 19 | Wachtlijst-aanmelding in de balie-inbox | Verschijnt niet bij "Alles", "Terugbelverzoeken" of "Vragen". |
+| 20 | Eerste installatie: gebruikersnaam, naam, wachtwoord van 9 tekens | Melding: minimaal 10 tekens. Geen installatie. |
+| 21 | Eerste installatie met geldige gegevens, daarna opnieuw openen | Na "Ontgrendelen" met gebruikersnaam en wachtwoord verschijnt het scherm "Wijzig je wachtwoord". Gebruikersnaam is de naam uit het installatiescherm. |
+| 22 | Wachtwoord wijzigen naar een nieuw wachtwoord van 10+ tekens | Scherm verdwijnt, programma opent. Opnieuw openen vraagt het nieuwe wachtwoord. |
+| 23 | Gebruiker toevoegen (beheerder, Instellingen → Gebruikers): naam, gebruikersnaam, startwachtwoord | Melding "Gebruiker toegevoegd". Lijst toont de gebruiker met status "Wacht op wachtwoord". Knop "Gebruiker toevoegen" wordt weer klikbaar na het aanmaken van de sleutel (het kan enkele seconden duren). |
+| 24 | Inloggen als nieuwe gebruiker (balie) | Wachtwoordscherm verschijnt. Menu toont geen "Instellingen" en geen "Gebruikers". Sleutels-pagina toont geen knop "Uitzetten". |
+| 25 | Wachtwoord reset (beheerder, Gebruikers → Reset) | Waarschuwing dat berichten die die gebruiker al had niet meer te lezen zijn. Na bevestigen: knop toont "Sleutel maken…", daarna is de gebruiker weer "Wacht op wachtwoord". |
+| 26 | Beheerder uitzetten van een sleutel, als balie-gebruiker proberen | Balie: geen knop. Beheerder: bevestiging vóór uitzetten. |
 | 15 | Automatisch vergrendelen | Zie hieronder; niet in een gewone test te doen. |
 
 ## Niet in deze test
 
 - Afmeldmail en mailbox-scan: vereisen een echte mailserver en gaan buiten deze test.
+- Berichten van een gereset account: die blijven onleesbaar voor die gebruiker. Dat is bewust en wordt bij de reset getoond.
+- Gelijktijdig wijzigen en de WordPress-kant van accounts: nog niet gebouwd.
 - Website-koppeling: WordPress-API is nog niet klaar. De wachtlijst werkt nu alleen op deze pc.
 - Bewerken van wachtlijst-aanmeldingen, meldingen en gedeelde wachtlijst: nog niet gebouwd.
 - Echte update-installatie: vereist een release op `main`. Dat doen we pas na de test.
