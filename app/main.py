@@ -100,8 +100,6 @@ class Api:
             zout = opslag.Kluis.nieuw_zout()
             kluis = opslag.Kluis(ww, zout)
             veilige_naam = "".join(c for c in naam.lower() if c.isalnum()) or "pc"
-            prive, _ = crypto_kern.maak_sleutelpaar(veilige_naam, ww, opslag.SLEUTELMAP)
-            sleutel = crypto_kern.Sleutel(prive, ww)
 
             if modus == "website":
                 url = (d.get("site_url") or "").strip().rstrip("/")
@@ -114,6 +112,14 @@ class Api:
                 url, token = "", ""
                 bron = DemoBron(os.path.join(opslag.MAP, "demo_database.json"))
 
+            # Namen moeten uniek zijn: anders komen berichten bij twee sleutels terecht
+            # en overschrijft een nieuwe sleutel de privésleutel van een ander.
+            bestaand = {"".join(c for c in k["naam"].lower() if c.isalnum()) for k in bron.sleutels() if k.get("actief")}
+            if veilige_naam in bestaand or os.path.exists(os.path.join(opslag.SLEUTELMAP, f"prive_{veilige_naam}.json")):
+                return {"fout": f"De naam '{naam}' is al in gebruik. Kies een andere naam."}
+
+            prive, _ = crypto_kern.maak_sleutelpaar(veilige_naam, ww, opslag.SLEUTELMAP)
+            sleutel = crypto_kern.Sleutel(prive, ww)
             bron.registreer_sleutel(naam, sleutel.spki_b64)
             if modus == "demo":
                 bron.voeg_voorbeelden_toe()
@@ -558,19 +564,19 @@ class Api:
             with urllib.request.urlopen(req, timeout=15) as r:
                 rel = json.loads(r.read().decode())
             nieuw = rel.get("tag_name", "").lstrip("v")
+            if not re.fullmatch(r"\d+\.\d+\.\d+", nieuw):
+                return {"huidig": VERSIE, "beschikbaar": False, "fout": "De nieuwste release heeft een ongeldig versienummer."}
             zip_url = next((a["browser_download_url"] for a in rel.get("assets", [])
                             if a.get("name") == "RozengrachtInbox.zip"), None)
+            # Alleen downloads van een GitHub-release via https.
+            if zip_url and not zip_url.startswith(f"https://github.com/{UPDATE_REPO}/releases/download/"):
+                zip_url = None
             self._update = {"versie": nieuw, "url": zip_url}
             return {"huidig": VERSIE, "nieuw": nieuw,
                     "beschikbaar": bool(zip_url) and _versie_tuple(nieuw) > _versie_tuple(VERSIE)}
         except Exception as e:
-            if not re.fullmatch(r"\d+\.\d+\.\d+", nieuw):
-                return {"huidig": VERSIE, "beschikbaar": False, "fout": "De nieuwste release heeft een ongeldig versienummer."}
             return {"huidig": VERSIE, "beschikbaar": False, "fout": f"Kon niet controleren op updates: {e}"}
 
-            # Alleen downloads van een GitHub-release via https.
-            if zip_url and not zip_url.startswith(f"https://github.com/{UPDATE_REPO}/releases/download/"):
-                zip_url = None
     def bijwerken(self):
         """Downloadt de nieuwe versie, vervangt de programmabestanden en herstart."""
         import io
