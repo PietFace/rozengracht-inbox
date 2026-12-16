@@ -144,6 +144,7 @@ async function vernieuw(eerste) {
   if (r.fout) {
     $("st-bol").classList.add("rood"); $("st-verb").textContent = r.fout.length > 40 ? "geen verbinding" : r.fout;
     if (eerste) toast(r.fout);
+    tekenNav();   // de menubalk moet altijd werken, ook als de gegevens niet laden (bijv. een 404 van de website)
   } else {
     $("st-bol").classList.remove("rood"); $("st-verb").textContent = st.toestand.modus === "demo" ? "demo-database" : "verbonden met website";
     st.teLang = r.te_lang_uur; st.behandelaars = r.behandelaars;
