@@ -465,11 +465,13 @@ async function tekenInstellingen() {
       <div><label>Model</label><input id="ai-model" value="${esc(c.ai.model)}"></div></div>
       <label>Praktijkinformatie voor de AI (tarieven, vergoedingen, openingstijden; geen patiëntgegevens)</label>
       <textarea id="ai-info" rows="7">${esc(c.ai.info)}</textarea></div>
-    ${c.modus === "demo" ? `<div class="kaart"><h2>Koppelen aan de website</h2>
-      <p class="zacht" style="font-size:12.5px;margin:0">Je oefent nu met demo-gegevens. Koppel dit programma aan de echte website; je naam, sleutel en wachtwoord blijven hetzelfde. De demo-verzoeken worden verwijderd.</p>
-      <div class="twee" style="margin-top:6px"><div><label>Websiteadres</label><input id="k-url" placeholder="https://www.fysiotherapie-rozengracht.nl"></div>
-      <div><label>API-token</label><input id="k-token" type="password"></div></div>
-      <div class="rij" style="margin-top:12px"><button class="knop p" id="k-knop">Koppelen</button><span id="k-fout" class="fout" style="margin:0"></span></div></div>` : ""}
+    <div class="kaart"><h2>${c.modus === "demo" ? "Koppelen aan de website" : "Websitekoppeling wijzigen"}</h2>
+      <p class="zacht" style="font-size:12.5px;margin:0">${c.modus === "demo"
+        ? "Je oefent nu met demo-gegevens. Koppel dit programma aan de echte website; je naam, sleutel en wachtwoord blijven hetzelfde. De demo-verzoeken worden verwijderd."
+        : "Pas het websiteadres of het token aan. Daarna pingt het programma de site, en registreert het de sleutels van deze pc opnieuw. Let op: nieuwe sleutels staan op de site uit tot een beheerder ze aanzet (WordPress › Instellingen › Rozengracht Inbox)."}</p>
+      <div class="twee" style="margin-top:6px"><div><label>Websiteadres</label><input id="k-url" value="${c.modus === "demo" ? "" : esc(c.site_url || "")}" placeholder="https://www.fysiotherapie-rozengracht.nl"></div>
+      <div><label>API-token</label><input id="k-token" type="password" placeholder="${c.modus === "demo" ? "" : "Vul het (nieuwe) token in"}"></div></div>
+      <div class="rij" style="margin-top:12px"><button class="knop p" id="k-knop">${c.modus === "demo" ? "Koppelen" : "Opslaan en opnieuw koppelen"}</button><span id="k-fout" class="fout" style="margin:0"></span></div></div>
     <div class="rij"><button class="knop p" id="i-bewaar">Opslaan</button><button class="knop" id="i-lnk">Snelkoppeling op bureaublad</button><span class="zacht" style="font-size:12px">Gegevens van deze pc staan in ${esc(c.map)} · sleutel ${esc(c.kid)} · ${c.modus === "demo" ? "demo-modus" : esc(c.site_url)}</span></div></div>`;
   const verzamel = () => ({ behandelaars: $("i-beh").value, interval_sec: $("i-int").value, te_lang_uur: $("i-lang").value,
     ai: { aan: $("ai-aan").checked, sleutel: $("ai-sleutel").value, model: $("ai-model").value.trim(), info: $("ai-info").value },
