@@ -1,0 +1,50 @@
+@font-face{font-family:Manrope;src:url(manrope.woff2) format("woff2");font-weight:200 800}
+:root{--ink:#0A4A58;--primair:#0A7C8F;--cyaan:#10B0C8;--oranje:#F2B75C;--mist:#F7F4EF;--zand:#E3DDD3;--tekst:#303030;--zacht:#6b6b6b}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;font-family:Manrope,"Segoe UI",sans-serif;color:var(--tekst);background:var(--mist);font-size:14px}
+.verborgen{display:none!important}
+.zacht{color:var(--zacht);line-height:1.6}
+.klein{font-size:12px;color:var(--zacht);margin-top:12px;line-height:1.5}
+h2{font-size:15px;font-weight:800;color:var(--ink);margin:0 0 10px}
+.kop{height:64px;background:#fff;display:flex;align-items:center;gap:18px;padding:0 20px;border-bottom:1px solid #e7e7e7;position:sticky;top:0;z-index:2}
+.logo{height:40px}
+.kop-titel{font-size:17px;font-weight:800;color:var(--ink)}
+.kop-rechts{margin-left:auto;display:flex;gap:12px;align-items:center}
+main{padding:18px 20px;max-width:1280px;margin:0 auto}
+.kaart{background:#fff;border-radius:14px;padding:16px 18px;box-shadow:0 1px 2px rgba(48,48,48,.05),0 6px 16px -12px rgba(48,48,48,.3);margin-bottom:16px}
+.knop{white-space:nowrap;border:1px solid #d9d9d9;background:#fff;border-radius:999px;padding:8px 15px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;color:var(--tekst)}
+.knop:hover:not(:disabled){border-color:#bdbdbd}
+.knop:disabled{opacity:.45;cursor:not-allowed}
+.knop.p{background:var(--oranje);border-color:var(--oranje);font-weight:700}
+.knop.p:hover:not(:disabled){background:#eaa840}
+.knop.klein{padding:5px 11px;font-size:12px;margin:0}
+.knop.groot{padding:11px 22px;font-size:14px}
+.knop.gevaar{color:#b3261e}
+.knop.rec{background:#b3261e;border-color:#b3261e;color:#fff}
+.chip{font-size:11.5px;border-radius:999px;padding:3px 9px;background:var(--mist);color:#4d4d4d;font-weight:600;white-space:nowrap}
+.chip.on{background:#e2f3f6;color:var(--primair)}
+.chip.oranje{background:#fdf0db;color:#9a5f0c}
+.chip.rood{background:#fbe4e2;color:#b3261e}
+.toestemming{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;font-weight:600;color:var(--ink);line-height:1.5}
+.toestemming input{margin-top:3px}
+.opname{display:flex;gap:14px;align-items:center;margin-top:12px}
+.meter{width:160px;height:8px;border-radius:99px;background:#e9e9e9;overflow:hidden}
+#niveau{height:100%;width:0;background:var(--primair);transition:width .08s}
+.kolommen{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:16px;align-items:start}
+@media(max-width:900px){.kolommen{grid-template-columns:1fr}}
+.zinnen{max-height:520px;overflow:auto}
+.zin{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid #f0f0f0;line-height:1.5}
+.zin .tekst{flex:1}
+.zin.bezig{color:var(--zacht);font-style:italic}
+.keuzes{display:flex;gap:3px;flex-shrink:0}
+.keuzes button{width:26px;height:26px;border-radius:50%;border:1px solid #d9d9d9;background:#fff;font:inherit;font-size:12px;font-weight:700;cursor:pointer;color:var(--zacht)}
+.keuzes button.act{background:var(--primair);border-color:var(--primair);color:#fff}
+.keuzes.onzeker button.act{background:#fff;color:var(--primair);border-style:dashed}
+label{display:block;font-size:12.5px;color:var(--zacht);margin:12px 0 5px;font-weight:600}
+textarea{width:100%;font:inherit;border:1px solid #d9d9d9;border-radius:12px;padding:9px 12px;background:#fff;color:var(--tekst);resize:vertical;min-height:70px;margin-top:5px}
+textarea:focus{outline:2px solid var(--cyaan);outline-offset:1px;border-color:transparent}
+.acties{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
+label.keuze{display:flex;gap:8px;align-items:center;font-weight:500;color:var(--tekst);margin-top:12px}
+.fout{color:#b3261e;font-size:13px;margin-top:8px;min-height:18px}
+.balk{height:10px;border-radius:99px;background:#e9e9e9;overflow:hidden;margin-top:14px}
+.balk>div{height:100%;width:0;background:var(--primair);transition:width .3s}

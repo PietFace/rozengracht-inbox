@@ -1,0 +1,5 @@
+Deze map bevat onveranderde buildbestanden van twee MIT-/Apache-pakketten, zodat het programma zonder internet werkt:
+- @huggingface/transformers 4.3.2 (dist/transformers.web.js, niet de .min-versie). Enige wijziging: de twee losse imports 'onnxruntime-web/webgpu' en 'onnxruntime-common' wijzen nu naar ./ort.wasm.bundle.min.mjs (een browser kan geen losse pakketnamen oplossen).
+- onnxruntime-web 1.31.0-dev.20260914-8d85527a0 (ort.wasm.bundle.min.mjs, ort-wasm-simd-threaded.mjs en .wasm), de CPU-variant zonder WebGPU.
+Licenties: LICENSE-transformers.js (Apache-2.0); onnxruntime-web is MIT (Microsoft).
+Tweede wijziging in transformers.web.js: in één foutmelding is een gist-URL vervangen door gewone tekst, omdat de ID in die URL door GitHub push protection ten onrechte voor een API-sleutel werd aangezien. Dat is een foutmelding die dit programma nooit toont (tijdstempels per woord).

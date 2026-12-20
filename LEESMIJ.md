@@ -40,6 +40,34 @@ De map bevat geen geheimen. Sleutels en instellingen staan per pc in `%APPDATA%\
 
 API-token: alleen vervangen bij een gebeurtenis, zoals een kwijtgeraakte pc of een vertrokken collega. Niet periodiek.
 
+## Rozengracht Verslag (spraak naar SOEP)
+
+Tweede programma in dezelfde map, voor behandelaren. Het zet een gesproken behandeling om in een
+SOEP-concept, **volledig op de pc zelf**. Het is los van de balie-inbox: het gebruikt geen sleutels, geen
+website en geen e-mail, en deelt geen gegevens met de inbox.
+
+Starten: dubbelklik `installeer-verslag.cmd`, of Windows-toets + R en
+`pyw "%USERPROFILE%\Documents\RozengrachtInbox\verslag\start.py"`. Het zet zelf een snelkoppeling
+**Rozengracht Verslag** op het bureaublad.
+
+- **Eerste keer:** klik op "Model downloaden" (ongeveer 250 MB, eenmalig, van huggingface.co; de bestanden zelf
+  komen via `hf.co`). Het model komt in `%APPDATA%\RozengrachtVerslag\model`. Daarna werkt alles zonder internet.
+  Staat er een firewall op de praktijk-pc, laat die twee adressen dan eenmalig toe.
+- **Gebruik:** vink aan dat de patiënt toestemming heeft gegeven, klik "Start opname", praat, klik "Stop opname".
+  Zeg bij het begin van een onderdeel het kopwoord: *subjectief*, *objectief*, *evaluatie* of *plan*. Zonder kopwoord
+  sorteert het programma op trefwoorden; de letters S/O/E/P bij elke zin zetten hem om. Kopieer het concept
+  naar het dossier en lees het na.
+- **Wat er niet gebeurt:** geluid wordt niet opgeslagen en alleen in het geheugen verwerkt. De tekst staat alleen in het venster
+  en verdwijnt bij sluiten of "Wis alles". Het venster mag volgens zijn eigen beveiligingsregels (CSP) niet met internet
+  praten. De enige internetverbinding van het programma is het downloaden van het model.
+- **Let op:** het klembord bewaart de gekopieerde tekst, ook in de Windows-klembordgeschiedenis (Windows-toets + V).
+  De optie "klembord leegmaken" wist het klembord na 90 seconden, maar niet die geschiedenis. Zet die uit als dat een zorg is.
+- **Nauwkeurigheid:** spraakherkenning maakt fouten, vooral bij namen en medische termen. Het is een concept, de behandelaar controleert.
+  Deze eerste versie is getest met een computerstem, niet met echte behandelgesprekken: probeer eerst met collega's, zonder patiënt.
+- **Techniek:** `verslag/start.py` (lokale server, alleen 127.0.0.1, geheim token en CSP), `verslag/ui/` (scherm,
+  `soep.js` voor de indeling, `worker.js` voor Whisper), `verslag/vendor/` (transformers.js en onnxruntime, zie `BRON.txt`).
+  Model: `Xenova/whisper-small` (gekwantiseerd, Nederlands).
+
 ## Techniek
 
 - `app/crypto_kern.py`: RSA-OAEP-256 + AES-256-GCM in pure Python, byte-voor-byte gelijk aan Web Crypto op de site

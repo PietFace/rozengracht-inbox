@@ -22,7 +22,7 @@ jobs:
       - name: Zip maken
         run: |
           mkdir -p uit/RozengrachtInbox
-          cp -r app installeer.cmd LEESMIJ.md VERSIE uit/RozengrachtInbox/
+          cp -r app verslag installeer.cmd installeer-verslag.cmd LEESMIJ.md VERSIE uit/RozengrachtInbox/
           find uit -name '__pycache__' -prune -exec rm -rf {} +
           cd uit && zip -qr ../RozengrachtInbox.zip RozengrachtInbox && cd ..
           sha256sum RozengrachtInbox.zip > RozengrachtInbox.zip.sha256

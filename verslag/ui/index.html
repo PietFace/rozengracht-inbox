@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Rozengracht Verslag</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="stijl.css">
+</head>
+<body>
+<header class="kop">
+  <img src="logo.png" alt="Fysiotherapie Rozengracht" class="logo">
+  <div class="kop-titel">Verslag <span class="zacht" id="versie"></span></div>
+  <div class="kop-rechts">
+    <span class="chip on" title="Er is geen verbinding met internet mogelijk vanuit dit venster.">🔒 Geluid en tekst blijven op deze pc</span>
+    <button class="knop klein" id="sluit">Afsluiten</button>
+  </div>
+</header>
+
+<main>
+  <!-- Eenmalige installatie van het spraakmodel -->
+  <section id="setup" class="kaart verborgen">
+    <h2>Eenmalig: spraakmodel downloaden</h2>
+    <p class="zacht">Voor het omzetten van spraak naar tekst heeft dit programma een spraakmodel nodig (ongeveer 250 MB).
+      Dat wordt één keer gedownload van Hugging Face. Daarna werkt alles zonder internet. Er gaat geen enkele
+      patiënt- of opnamegegeven mee.</p>
+    <button class="knop p" id="download">Model downloaden</button>
+    <div class="balk verborgen" id="dl-balk"><div id="dl-vul"></div></div>
+    <p class="klein" id="dl-tekst"></p>
+  </section>
+
+  <!-- Laden van het model in het geheugen -->
+  <section id="laden" class="kaart verborgen">
+    <h2>Spraakmodel laden…</h2>
+    <p class="zacht" id="laden-tekst">Even geduld, dit duurt de eerste keer een halve minuut.</p>
+    <div class="balk"><div id="laden-vul"></div></div>
+    <p class="fout" id="laden-fout"></p>
+  </section>
+
+  <!-- Hoofdscherm -->
+  <section id="hoofd" class="verborgen">
+    <div class="bovenbalk kaart">
+      <label class="toestemming"><input type="checkbox" id="toestemming">
+        De patiënt weet dat het gesprek op deze pc wordt omgezet naar tekst en heeft hiervoor toestemming gegeven.</label>
+      <div class="opname">
+        <button class="knop p groot" id="opname" disabled>● Start opname</button>
+        <div class="meter" title="Geluidsniveau"><div id="niveau"></div></div>
+        <span class="chip" id="status">Klaar</span>
+      </div>
+    </div>
+
+    <div class="kolommen">
+      <div class="kaart links">
+        <h2>Wat er gezegd is</h2>
+        <p class="klein" style="margin-top:0">Zeg een kopwoord om te wisselen: <b>subjectief</b>, <b>objectief</b>, <b>evaluatie</b> of <b>plan</b>.
+          Zonder kopwoord sorteert het programma op trefwoorden. Klopt het niet, klik dan op de goede letter.</p>
+        <div id="zinnen" class="zinnen"><p class="zacht" id="leeg">Nog niets opgenomen.</p></div>
+      </div>
+
+      <div class="kaart rechts">
+        <h2>SOEP-concept</h2>
+        <div class="soep">
+          <label>S – Subjectief<textarea id="ta-S" rows="4" spellcheck="true"></textarea></label>
+          <label>O – Objectief<textarea id="ta-O" rows="4" spellcheck="true"></textarea></label>
+          <label>E – Evaluatie<textarea id="ta-E" rows="4" spellcheck="true"></textarea></label>
+          <label>P – Plan<textarea id="ta-P" rows="4" spellcheck="true"></textarea></label>
+        </div>
+        <div class="acties">
+          <button class="knop p" id="kopieer">Kopieer naar klembord</button>
+          <button class="knop gevaar" id="wis">Wis alles (volgende patiënt)</button>
+        </div>
+        <label class="keuze"><input type="checkbox" id="klembord-leeg" checked> Maak het klembord leeg 90 seconden na kopiëren</label>
+        <p class="klein" id="melding"></p>
+        <p class="klein">Dit is een concept. Spraakherkenning maakt fouten, zeker bij namen en medische termen.
+          Lees alles na voordat je het in het dossier zet.</p>
+      </div>
+    </div>
+  </section>
+  <p class="fout" id="fout"></p>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

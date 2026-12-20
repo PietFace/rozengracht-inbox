@@ -42,6 +42,25 @@ Om opnieuw te beginnen: sluit het programma, verwijder `%APPDATA%\RozengrachtInb
 | 26 | Beheerder uitzetten van een sleutel, als balie-gebruiker proberen | Balie: geen knop. Beheerder: bevestiging vóór uitzetten. |
 | 15 | Automatisch vergrendelen | Zie hieronder; niet in een gewone test te doen. |
 
+## Rozengracht Verslag (spraak naar SOEP)
+
+Test dit eerst met een collega of jezelf, nooit met een echte patiënt.
+
+| # | Wat | Verwacht |
+|---|-----|----------|
+| V1 | `installeer-verslag.cmd` dubbelklikken | Venster "Verslag" opent, bureaubladsnelkoppeling **Rozengracht Verslag** staat er. Eerste keer: scherm "Spraakmodel downloaden". |
+| V2 | Model downloaden | Voortgangsbalk, daarna "Spraakmodel laden", daarna het hoofdscherm. Bij geen internet of een firewall: duidelijke melding en opnieuw te proberen. |
+| V3 | Programma opnieuw starten | Geen download meer. Hoofdscherm na enkele seconden, ook zonder internet. |
+| V4 | "Start opname" zonder vinkje toestemming | Knop is niet klikbaar. |
+| V5 | Vinkje aan, opname starten, Edge vraagt microfoontoestemming | Na "Toestaan" gaat het niveaubalkje bewegen. De volgende start vraagt het niet meer. |
+| V6 | Spreek: "Subjectief. Pijn in de rechterschouder sinds twee weken. Objectief. Abductie honderdtwintig graden. Plan. Over twee weken controle." | De drie zinnen staan onder S, O en P. De kopwoorden zelf staan er niet in. |
+| V7 | Spreek zonder kopwoorden | Zinnen worden op trefwoorden verdeeld. Een zin zonder herkend trefwoord heeft een gestippelde letter. |
+| V8 | Klik op een andere letter bij een zin | De zin verhuist naar dat veld. |
+| V9 | "Kopieer naar klembord" en plakken in Kladblok | Tekst met S:, O:, E:, P:. |
+| V10 | "Wis alles" | Bevestiging, daarna alle velden en zinnen leeg en het toestemmingsvinkje uit. |
+| V11 | Venster sluiten en op "Afsluiten" klikken | Het programma stopt (geen `pythonw` meer in Taakbeheer na ongeveer een minuut). |
+| V12 | Het geheugen: na afloop zoeken in `%APPDATA%\RozengrachtVerslag` | Alleen `model`, `edge` (browserprofiel) en `slot.json`. Geen geluid, geen tekst. |
+
 ## Niet in deze test
 
 - Afmeldmail en mailbox-scan: vereisen een echte mailserver en gaan buiten deze test.
