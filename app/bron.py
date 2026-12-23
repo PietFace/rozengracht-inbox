@@ -88,6 +88,21 @@ class WebsiteBron:
     def verwijder_bericht(self, id_):
         return self._vraag("DELETE", f"/berichten/{id_}")
 
+    # afwezigheid (vakantie, cursus, vrij) van collega's
+    def afwezigheid(self) -> list:
+        try:
+            return self._vraag("GET", "/afwezigheid").get("afwezigheid", [])
+        except ApiFout as e:
+            if "404" in str(e):
+                raise ApiFout("De website kent de afwezigheidslijst nog niet. Werk de plugin Rozengracht Inbox op de website bij naar versie 1.1.0.")
+            raise
+
+    def voeg_afwezigheid_toe(self, data: dict) -> dict:
+        return self._vraag("POST", "/afwezigheid", data)
+
+    def verwijder_afwezigheid(self, id_):
+        return self._vraag("DELETE", f"/afwezigheid/{id_}")
+
 
 class DemoBron:
     """Bootst de website-API na in een lokaal bestand. Handig om te oefenen."""
@@ -193,6 +208,22 @@ class DemoBron:
     def verwijder_bericht(self, id_):
         d = self._lees()
         d["berichten"] = [b for b in d.get("berichten", []) if b["id"] != id_]
+        self._schrijf(d)
+        return {"ok": True}
+
+    def afwezigheid(self):
+        return sorted(self._lees().get("afwezigheid", []), key=lambda a: (a["van"], a["persoon"]))
+
+    def voeg_afwezigheid_toe(self, data):
+        d = self._lees()
+        a = {"id": str(uuid.uuid4()), "created_at": nu(), **{k: data.get(k) for k in ("persoon", "soort", "van", "tot", "opmerking", "door")}}
+        d.setdefault("afwezigheid", []).append(a)
+        self._schrijf(d)
+        return {"afwezigheid": a}
+
+    def verwijder_afwezigheid(self, id_):
+        d = self._lees()
+        d["afwezigheid"] = [a for a in d.get("afwezigheid", []) if a["id"] != id_]
         self._schrijf(d)
         return {"ok": True}
 

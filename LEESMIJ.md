@@ -33,6 +33,7 @@ De map bevat geen geheimen. Sleutels en instellingen staan per pc in `%APPDATA%\
 - Werkt op de achtergrond door als het venster dicht is, zolang het programma ontgrendeld is (Windows vergrendelen met Windows-toets + L mag).
 - Berichten aan collega's (of iedereen) en herinneringen aan jezelf, versleuteld, eventueel gekoppeld aan een verzoek.
 - Sleutels beheren: sleutels van vertrokken collega's of verloren pc's uitzetten.
+- Afwezigheid: vakantie, cursus/scholing, vrije dagen en overige afwezigheid van collega's, gedeeld via de website (plugin 1.1.0 nodig). Afgelopen periodes worden na 30 dagen verwijderd. Geen medische redenen invullen.
 - Wachtlijst: aanmeldingen per behandelaar, met urgentie en klachtgebied. Na 4 weken automatisch verwijderd. Staat nu alleen op deze pc, nog niet gedeeld via de website.
 - Automatisch vergrendelen na 2 uur zonder activiteit in het venster.
 - Bij een nieuwe actieve sleutel op de website verschijnt een waarschuwing, tot de balie die als herkend markeert.

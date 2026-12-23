@@ -168,7 +168,7 @@ function bezig() {
   const a = document.activeElement;
   return a && $("inhoud").contains(a) && ["INPUT", "TEXTAREA", "SELECT"].includes(a.tagName) && a.id !== "zoek";
 }
-function teken(automatisch) { if (st.toestand && st.toestand.moet_wijzigen) return tekenWachtwoordWijzigen(); tekenNav(); if (automatisch && bezig()) return; if (st.pagina === "dagstart") tekenDagstart(); else if (st.pagina === "lijst") tekenLijst(); else if (st.pagina === "berichten") tekenBerichten(); else if (st.pagina === "wachtlijst") tekenWachtlijst(); else if (st.pagina === "gebruikers") tekenGebruikers(); }
+function teken(automatisch) { if (st.toestand && st.toestand.moet_wijzigen) return tekenWachtwoordWijzigen(); tekenNav(); if (automatisch && bezig()) return; if (st.pagina === "dagstart") tekenDagstart(); else if (st.pagina === "lijst") tekenLijst(); else if (st.pagina === "berichten") tekenBerichten(); else if (st.pagina === "wachtlijst") tekenWachtlijst(); else if (st.pagina === "afwezigheid") tekenAfwezigheid(); else if (st.pagina === "gebruikers") tekenGebruikers(); }
 
 function tekenNav() {
   const tel = (f) => st.items.filter(f).length;
@@ -185,6 +185,7 @@ function tekenNav() {
     r("lijst", "afmelding", "&#10007;", "Afmeldingen", nieuw("afmelding")) +
     '<div class="kop">Team</div>' +
     r("berichten", "", "&#128172;", "Berichten", aantalBerichten()) +
+    r("afwezigheid", "", "&#9992;", "Afwezigheid") +
     '<div class="kop">Wachtlijst</div>' +
     r("wachtlijst", "", "&#9776;", "Aanmeldingen") +
     '<div class="kop">Filters</div>' +
@@ -248,6 +249,53 @@ async function tekenWachtlijst() {
     if (!confirm("Deze aanmelding van de wachtlijst verwijderen?")) return;
     const x = await api().wachtlijst_verwijder(b.dataset.verw); if (x.fout) toast(x.fout);
     tekenWachtlijst();
+  });
+}
+
+/* ---------- afwezigheid (vakantie, cursus, vrij) ---------- */
+let afwForm = false;
+function datumNL(d) { return new Date(d + "T12:00:00").toLocaleDateString("nl-NL", { weekday: "short", day: "numeric", month: "short", year: "numeric" }); }
+async function tekenAfwezigheid() {
+  zetKop("Team", "Afwezigheid");
+  const r = await api().afwezigheid();
+  if (st.pagina !== "afwezigheid") return;
+  if (r.fout) { $("inhoud").innerHTML = `<div class="leeg">${esc(r.fout)}</div>`; return; }
+  const opties = (paren, kies) => paren.map(([w, t]) => `<option value="${esc(w)}"${w === kies ? " selected" : ""}>${esc(t)}</option>`).join("");
+  const formulier = afwForm ? `<div class="kaart"><h2>Afwezigheid invullen</h2>
+    <div class="twee"><div><label>Wie</label><select id="af-wie">${opties(r.personen.map((n) => [n, n]), r.ik)}</select></div>
+      <div><label>Soort</label><select id="af-soort">${opties(Object.entries(r.soorten), "vakantie")}</select></div></div>
+    <div class="twee"><div><label>Van</label><input id="af-van" type="date" value="${esc(r.vandaag)}" min="${esc(r.vandaag)}"></div>
+      <div><label>Tot en met</label><input id="af-tot" type="date" value="${esc(r.vandaag)}" min="${esc(r.vandaag)}"></div></div>
+    <label>Opmerking (optioneel, bijv. "alleen ochtend")</label><input id="af-opm" maxlength="150">
+    <p class="klein">Zet hier geen medische informatie neer, zoals ziekte.</p>
+    <div class="rij"><button class="knop p" id="af-ok">Opslaan</button><button class="knop" id="af-weg">Annuleren</button></div></div>` : "";
+  const nu = (a) => a.van <= r.vandaag && a.tot >= r.vandaag;
+  const periode = (a) => a.van === a.tot ? datumNL(a.van) : `${datumNL(a.van)} t/m ${datumNL(a.tot)}`;
+  const rij = (a) => `<tr style="${nu(a) ? "background:#fdf0db" : ""}">
+    <td><span class="av" style="${kleur(a.persoon)};display:inline-flex;width:28px;height:28px;font-size:11px;vertical-align:middle;margin-right:6px">${esc(initialen(a.persoon))}</span> <b>${esc(a.persoon)}</b></td>
+    <td>${esc(r.soorten[a.soort] || a.soort)}${nu(a) ? ' <span class="chip oranje">nu afwezig</span>' : ""}</td>
+    <td>${esc(periode(a))}</td><td>${esc(a.opmerking || "")}</td>
+    <td class="zacht" style="font-size:12px">${esc(a.door || "")}</td>
+    <td><button class="knop klein gevaar" data-verw="${esc(a.id)}">Verwijderen</button></td></tr>`;
+  $("inhoud").innerHTML = `<div class="detail"><div class="kaart"><div class="rij"><button class="knop p" id="afw-nieuw">+ Afwezigheid invullen</button>
+    <span class="zacht" style="font-size:12.5px">Iedereen ziet deze lijst. Afgelopen periodes verdwijnen vanzelf.</span></div></div>${formulier}
+    <table class="sl"><tr><th>Wie</th><th>Soort</th><th>Periode</th><th>Opmerking</th><th>Ingevuld door</th><th></th></tr>
+    ${r.items.map(rij).join("") || '<tr><td colspan="6">Niemand staat als afwezig ingevuld.</td></tr>'}</table></div>`;
+  $("afw-nieuw").onclick = () => { afwForm = true; tekenAfwezigheid(); };
+  if (afwForm) {
+    $("af-van").onchange = () => { if ($("af-tot").value < $("af-van").value) $("af-tot").value = $("af-van").value; $("af-tot").min = $("af-van").value; };
+    $("af-weg").onclick = () => { afwForm = false; tekenAfwezigheid(); };
+    $("af-ok").onclick = async () => {
+      const x = await api().afwezigheid_toevoegen({ persoon: $("af-wie").value, soort: $("af-soort").value,
+        van: $("af-van").value, tot: $("af-tot").value, opmerking: $("af-opm").value });
+      if (x.fout) { toast(x.fout); return; }
+      afwForm = false; toast("Afwezigheid opgeslagen"); tekenAfwezigheid();
+    };
+  }
+  $("inhoud").querySelectorAll("button[data-verw]").forEach((b) => b.onclick = async () => {
+    if (!confirm("Deze afwezigheid verwijderen?")) return;
+    const x = await api().afwezigheid_verwijder(b.dataset.verw); if (x.fout) toast(x.fout);
+    tekenAfwezigheid();
   });
 }
 

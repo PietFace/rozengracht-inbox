@@ -640,6 +640,70 @@ class Api:
         except Exception as e:
             return fout(e)
 
+    # ---------- afwezigheid (vakantie, cursus, vrij) ----------
+    # Gedeeld via de website, zodat elke pc dezelfde lijst ziet. Geen reden "ziek":
+    # dat is medische informatie over een collega.
+    AFW_SOORTEN = {"vakantie": "Vakantie", "cursus": "Cursus / scholing",
+                   "vrij": "Vrije dag / ouderschapsverlof", "afwezig": "Afwezig"}
+
+    def _afw_personen(self):
+        namen = {k["naam"] for k in self.bron.sleutels() if k.get("actief")}
+        namen |= set(self.cfg.get("behandelaars", {}).keys())
+        namen.add(self.naam)
+        return sorted(n for n in namen if n)
+
+    def afwezigheid(self):
+        if not self.bron:
+            return {"fout": "Vergrendeld"}
+        try:
+            vandaag = datetime.now().date().isoformat()
+            with self.lock:
+                rijen = [a for a in self.bron.afwezigheid() if (a.get("tot") or "") >= vandaag]
+            rijen.sort(key=lambda a: (a["van"], a["persoon"]))
+            return {"items": rijen, "personen": self._afw_personen(), "soorten": self.AFW_SOORTEN,
+                    "ik": self.naam, "vandaag": vandaag}
+        except Exception as e:
+            return fout(e)
+
+    def afwezigheid_toevoegen(self, d):
+        try:
+            persoon = (d.get("persoon") or "").strip()
+            soort = (d.get("soort") or "").strip()
+            van = (d.get("van") or "").strip()
+            tot = (d.get("tot") or "").strip() or van
+            opmerking = (d.get("opmerking") or "").strip()
+            if persoon not in self._afw_personen():
+                return {"fout": "Kies een collega uit de lijst."}
+            if soort not in self.AFW_SOORTEN:
+                return {"fout": "Kies een soort afwezigheid."}
+            try:
+                d_van = datetime.strptime(van, "%Y-%m-%d").date()
+                d_tot = datetime.strptime(tot, "%Y-%m-%d").date()
+            except ValueError:
+                return {"fout": "Vul een geldige begin- en einddatum in."}
+            if d_tot < d_van:
+                return {"fout": "De einddatum ligt vóór de begindatum."}
+            if (d_tot - d_van).days > 366:
+                return {"fout": "Een periode mag niet langer dan een jaar zijn."}
+            if d_tot < datetime.now().date():
+                return {"fout": "Deze periode is al voorbij."}
+            if len(opmerking) > 150:
+                return {"fout": "De opmerking is te lang (max. 150 tekens)."}
+            with self.lock:
+                self.bron.voeg_afwezigheid_toe({"persoon": persoon, "soort": soort, "van": d_van.isoformat(),
+                                                "tot": d_tot.isoformat(), "opmerking": opmerking, "door": self.naam})
+            return {"ok": True}
+        except Exception as e:
+            return fout(e)
+
+    def afwezigheid_verwijder(self, id_):
+        try:
+            with self.lock:
+                self.bron.verwijder_afwezigheid(id_)
+            return {"ok": True}
+        except Exception as e:
+            return fout(e)
+
     # ---------- berichten en herinneringen ----------
     # Berichten worden opgeslagen met sleutel-ID's (van/aan), niet met namen. Namen worden
     # alleen voor het scherm getoond. Zo blijft een bericht goed als iemand van naam wisselt.
@@ -929,6 +993,7 @@ PUBLIEK = {"toestand", "installeer", "ontgrendel", "vergrendel", "haal_op", "wer
            "namen", "berichten", "stuur_bericht", "bericht_bij", "verwijder_bericht",
            "controleer_update", "bijwerken", "wijzig_wachtwoord", "gebruikers", "gebruiker_toevoegen", "gebruiker_reset",
            "wachtlijst", "wachtlijst_toevoegen", "wachtlijst_verwijder",
+           "afwezigheid", "afwezigheid_toevoegen", "afwezigheid_verwijder",
            "antwoord_voorbereiden", "ai_concept", "verstuur_antwoord", "scan_nu"}
 SLOT = os.path.join(opslag.MAP, "draait.json")
 

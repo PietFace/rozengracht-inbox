@@ -40,6 +40,12 @@ Om opnieuw te beginnen: sluit het programma, verwijder `%APPDATA%\RozengrachtInb
 | 24 | Inloggen als nieuwe gebruiker (balie) | Wachtwoordscherm verschijnt. Menu toont geen "Instellingen" en geen "Gebruikers". Sleutels-pagina toont geen knop "Uitzetten". |
 | 25 | Wachtwoord reset (beheerder, Gebruikers → Reset) | Waarschuwing dat berichten die die gebruiker al had niet meer te lezen zijn. Na bevestigen: knop toont "Sleutel maken…", daarna is de gebruiker weer "Wacht op wachtwoord". |
 | 26 | Beheerder uitzetten van een sleutel, als balie-gebruiker proberen | Balie: geen knop. Beheerder: bevestiging vóór uitzetten. |
+| 27 | Team → Afwezigheid → "+ Afwezigheid invullen": jezelf, Vakantie, van vandaag t/m over een week, opslaan | Melding "Afwezigheid opgeslagen". Regel staat in de lijst met "nu afwezig" en oranje achtergrond. "Ingevuld door" toont jouw naam. |
+| 28 | Afwezigheid voor een collega invullen (Cursus / scholing, één dag volgende maand) | Regel staat in de lijst, gesorteerd op datum. Periode toont één datum. |
+| 29 | Einddatum vóór begindatum, of geen collega gekozen | Foutmelding, er wordt niets opgeslagen. |
+| 30 | Op een tweede pc (website-modus) de pagina Afwezigheid openen | Dezelfde regels als op de eerste pc. |
+| 31 | Een regel verwijderen | Bevestigingsvraag; daarna is de regel op alle pc's weg. |
+| 32 | Website met de oude plugin (1.0.0), pagina Afwezigheid openen | Melding dat de plugin op de website bijgewerkt moet worden naar 1.1.0. De rest van het programma werkt gewoon. |
 | 15 | Automatisch vergrendelen | Zie hieronder; niet in een gewone test te doen. |
 
 ## Niet in deze test
